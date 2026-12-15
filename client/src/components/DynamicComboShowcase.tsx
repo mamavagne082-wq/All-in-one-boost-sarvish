@@ -9,8 +9,10 @@ import {
   calculateDynamicBDT,
   fetchSettings,
 } from '@/lib/api';
+import { usePreferences } from './AppPreferencesProvider';
 
 export function DynamicComboShowcase() {
+  const { bi } = usePreferences();
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
@@ -35,20 +37,26 @@ export function DynamicComboShowcase() {
         <div>
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-400">
             <Sparkles className="h-3.5 w-3.5" />
-            Live Dynamic Exchange Rate (৳{settings.usdRate}/USD)
+            {bi(
+              `Live Dynamic Exchange Rate (৳${settings.usdRate}/USD)`,
+              `লাইভ ডায়নামিক ডলার রেট (৳${settings.usdRate}/USD)`
+            )}
           </span>
           <h2 className="mt-1 text-2xl font-bold text-white">
-            Combo Packages · কম্বো প্যাকেজ
+            {bi('Combo Packages', 'কম্বো প্যাকেজসমূহ')}
           </h2>
           <p className="mt-1 text-sm text-slate-400">
-            All BDT totals calculate dynamically from Admin USD rate, agency fee, and VAT.
+            {bi(
+              'All BDT totals calculate dynamically from Admin USD rate, agency fee, and VAT.',
+              'অ্যাডমিন নির্ধারিত ডলার রেট, এজেন্সি ফি এবং ভ্যাট অনুযায়ী স্বয়ংক্রিয়ভাবে টাকা (BDT) হিসাব করা হয়।'
+            )}
           </p>
         </div>
         <Link
           href="/dashboard"
           className="inline-flex items-center gap-1 text-sm font-semibold text-blue-400 hover:underline"
         >
-          <span>Order a Combo Package</span>
+          <span>{bi('Order a Combo Package', 'কম্বো প্যাকেজ অর্ডার করুন')}</span>
           <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
@@ -67,7 +75,8 @@ export function DynamicComboShowcase() {
                     <Layers className="h-4 w-4" />
                   </span>
                   <span className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-0.5 text-xs font-bold text-indigo-200">
-                    ${combo.baseUSD} USD · {combo.durationDays}d
+                    ${combo.baseUSD} USD · {combo.durationDays}
+                    {bi('d', ' দিন')}
                   </span>
                 </div>
                 <h3 className="mt-4 text-base font-bold text-white">{combo.name}</h3>
@@ -78,7 +87,9 @@ export function DynamicComboShowcase() {
 
               <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-3">
                 <div>
-                  <span className="text-[11px] text-slate-400">Dynamic Total</span>
+                  <span className="text-[11px] text-slate-400">
+                    {bi('Dynamic Total', 'সর্বমোট মূল্য')}
+                  </span>
                   <p className="text-lg font-extrabold text-emerald-400">
                     ৳{calc.totalBDT.toLocaleString()}
                   </p>
@@ -87,7 +98,7 @@ export function DynamicComboShowcase() {
                   href="/dashboard"
                   className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
                 >
-                  Select
+                  {bi('Select', 'সিলেক্ট করুন')}
                 </Link>
               </div>
             </div>

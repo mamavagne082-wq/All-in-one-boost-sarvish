@@ -1,6 +1,11 @@
+import fs from 'fs';
+import path from 'path';
 import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
 
 let listenersRegistered = false;
+let localMongoServer: MongoMemoryServer | null = null;
+let shutdownRegistered = false;
 
 function registerConnectionListeners(): void {
   if (listenersRegistered) return;
@@ -19,27 +24,100 @@ function registerConnectionListeners(): void {
   });
 }
 
-export async function connectDB(): Promise<boolean> {
-  const mongoUri = process.env.MONGODB_URI?.trim();
+function registerLocalShutdownHook(): void {
+  if (shutdownRegistered) return;
+  shutdownRegistered = true;
 
-  if (!mongoUri) {
+  const stopLocalMongo = async () => {
+    if (!localMongoServer) return;
+    try {
+      await mongoose.disconnect();
+      await localMongoServer.stop();
+      localMongoServer = null;
+    } catch {
+      // Ignore cleanup errors during shutdown
+    }
+  };
+
+  process.once('SIGINT', () => {
+    void stopLocalMongo().finally(() => process.exit(0));
+  });
+  process.once('SIGTERM', () => {
+    void stopLocalMongo().finally(() => process.exit(0));
+  });
+}
+
+async function startLocalMongoFallback(): Promise<boolean> {
+  const dbPath = path.resolve(process.cwd(), '.local-db');
+  fs.mkdirSync(dbPath, { recursive: true });
+
+  try {
+    try {
+      localMongoServer = await MongoMemoryServer.create({
+        binary: {
+          version: '6.0.14',
+        },
+        instance: {
+          dbPath,
+          storageEngine: 'wiredTiger',
+        },
+      });
+      registerLocalShutdownHook();
+      await mongoose.connect(localMongoServer.getUri(), {
+        dbName: 'am-boost-service',
+      });
+      console.log('Connected to local persistent MongoDB fallback (.local-db)');
+      return true;
+    } catch (persistentErr) {
+      console.warn(
+        'Persistent local MongoDB start failed, retrying ephemeral local MongoDB:',
+        (persistentErr as Error).message
+      );
+      localMongoServer = await MongoMemoryServer.create({
+        binary: {
+          version: '6.0.14',
+        },
+      });
+      registerLocalShutdownHook();
+      await mongoose.connect(localMongoServer.getUri(), {
+        dbName: 'am-boost-service',
+      });
+      console.log('Connected to local ephemeral MongoDB fallback');
+      return true;
+    }
+  } catch (fallbackErr) {
     console.error(
-      'MONGODB_URI is not set in .env. Database routes will return 503 until MONGODB_URI is configured.'
+      'Local MongoDB fallback failed:',
+      (fallbackErr as Error).message
     );
     return false;
   }
+}
+
+export async function connectDB(): Promise<boolean> {
+  const mongoUri = process.env.MONGODB_URI?.trim();
 
   registerConnectionListeners();
 
-  try {
-    await mongoose.connect(mongoUri, {
-      serverSelectionTimeoutMS: 5000,
-    });
-    return true;
-  } catch (err) {
-    console.error('MongoDB initial connection failed:', (err as Error).message);
-    return false;
+  if (mongoUri) {
+    try {
+      await mongoose.connect(mongoUri, {
+        serverSelectionTimeoutMS: 5000,
+      });
+      return true;
+    } catch (err) {
+      console.warn(
+        'Primary MONGODB_URI connection failed:',
+        (err as Error).message
+      );
+      console.warn('Starting local MongoDB fallback so login and app data work...');
+      await mongoose.disconnect().catch(() => {});
+    }
+  } else {
+    console.warn('MONGODB_URI is not set in .env. Starting local MongoDB fallback...');
   }
+
+  return startLocalMongoFallback();
 }
 
 export default connectDB;

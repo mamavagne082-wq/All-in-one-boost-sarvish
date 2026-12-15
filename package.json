@@ -1,0 +1,16 @@
+{
+  "name": "am-boost-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AM Boost Service full-stack launcher (Express API + Next.js client)",
+  "scripts": {
+    "dev": "concurrently -n SERVER,CLIENT -c blue,magenta \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "start": "concurrently -n SERVER,CLIENT -c blue,magenta \"npm --prefix server start\" \"npm --prefix client start\"",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "lint": "npm --prefix client run lint",
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

@@ -14,6 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import { BarChart3, TrendingUp } from 'lucide-react';
+import { usePreferences } from './AppPreferencesProvider';
 import { BoostOrder } from '@/lib/api';
 
 interface AdsPerformanceChartProps {
@@ -21,6 +22,7 @@ interface AdsPerformanceChartProps {
 }
 
 export function AdsPerformanceChart({ orders }: AdsPerformanceChartProps) {
+  const { bi } = usePreferences();
   const [selectedOrderId, setSelectedOrderId] = useState<string>('ALL');
 
   const chartData = useMemo(() => {
@@ -101,9 +103,14 @@ export function AdsPerformanceChart({ orders }: AdsPerformanceChartProps) {
             <TrendingUp className="h-5 w-5" />
           </span>
           <div>
-            <h2 className="text-lg font-bold text-white">Graphical Ads Performance Canvas</h2>
+            <h2 className="text-lg font-bold text-white">
+              {bi('Graphical Ads Performance Canvas', 'গ্রাফিক্যাল অ্যাড পারফরম্যান্স ক্যানভাস')}
+            </h2>
             <p className="text-xs text-slate-400">
-              Time-series analytics for Reach, Impressions, CTR (%), CPC (৳), and Conversions.
+              {bi(
+                'Time-series analytics for Reach, Impressions, CTR (%), CPC (৳), and Conversions.',
+                'রিচ, ইম্প্রেশন, CTR (%), CPC (৳) ও কনভার্সনের সময়ভিত্তিক চার্ট বিশ্লেষণ।'
+              )}
             </p>
           </div>
         </div>
@@ -113,7 +120,9 @@ export function AdsPerformanceChart({ orders }: AdsPerformanceChartProps) {
           onChange={(e) => setSelectedOrderId(e.target.value)}
           className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-white outline-none focus:border-blue-500"
         >
-          <option value="ALL">All My Campaigns ({orders.length})</option>
+          <option value="ALL">
+            {bi(`All My Campaigns (${orders.length})`, `আমার সব ক্যাম্পেইন (${orders.length})`)}
+          </option>
           {orders.map((o) => (
             <option key={o.orderId} value={o.orderId}>
               {o.orderId} · {o.platform}
@@ -125,14 +134,19 @@ export function AdsPerformanceChart({ orders }: AdsPerformanceChartProps) {
       {chartData.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 py-12 text-center text-xs text-slate-500">
           <BarChart3 className="h-7 w-7 text-slate-600" />
-          <p>Launch a campaign or sync Meta Insights to visualize time-series performance charts.</p>
+          <p>
+            {bi(
+              'Launch a campaign or sync Meta Insights to visualize time-series performance charts.',
+              'চার্ট দেখতে একটি ক্যাম্পেইন চালু করুন অথবা Meta Insights সিঙ্ক করুন।'
+            )}
+          </p>
         </div>
       ) : (
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           {/* Chart 1: Reach & Impressions */}
           <div className="rounded-xl border border-slate-800 bg-slate-950/90 p-4">
             <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-300">
-              Reach &amp; Impressions Over Time
+              {bi('Reach & Impressions Over Time', 'সময় অনুযায়ী রিচ ও ইম্প্রেশন')}
             </h3>
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">

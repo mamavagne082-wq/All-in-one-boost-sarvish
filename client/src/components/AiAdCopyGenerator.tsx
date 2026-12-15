@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Check, Copy, Hash, Loader2, Sparkles, Wand2 } from 'lucide-react';
+import { usePreferences } from './AppPreferencesProvider';
 import { CampaignObjective, Platform, generateAdCopy } from '@/lib/api';
 
 interface AiAdCopyGeneratorProps {
@@ -15,6 +16,7 @@ export function AiAdCopyGenerator({
   defaultObjective = 'Messages (Inbox/WhatsApp)',
   onAttachAdCopy,
 }: AiAdCopyGeneratorProps) {
+  const { bi } = usePreferences();
   const [topicOrUrl, setTopicOrUrl] = useState('');
   const [platform, setPlatform] = useState<string>(defaultPlatform);
   const [objective, setObjective] = useState<string>(defaultObjective);
@@ -83,16 +85,20 @@ export function AiAdCopyGenerator({
             <Sparkles className="h-5 w-5" />
           </span>
           <div>
-            <h2 className="text-lg font-bold text-white">AI Ad Copy &amp; Hashtag Generator</h2>
+            <h2 className="text-lg font-bold text-white">
+              {bi('AI Ad Copy & Hashtag Generator', 'AI অ্যাড কপি ও হ্যাশট্যাগ জেনারেটর')}
+            </h2>
             <p className="text-xs text-slate-400">
-              Enter your post topic or URL to generate high-converting headlines, copy, and
-              hashtags automatically.
+              {bi(
+                'Enter your post topic or URL to generate high-converting headlines, copy, and hashtags automatically.',
+                'আপনার পোস্টের বিষয় বা লিংক লিখুন — স্বয়ংক্রিয়ভাবে আকর্ষণীয় হেডলাইন, লেখা এবং হ্যাশট্যাগ তৈরি হবে।'
+              )}
             </p>
           </div>
         </div>
         {result && (
           <span className="rounded-full border border-fuchsia-500/40 bg-fuchsia-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-fuchsia-300">
-            Engine: {result.source}
+            {bi('Engine:', 'ইঞ্জিন:')} {result.source}
           </span>
         )}
       </div>
@@ -101,19 +107,24 @@ export function AiAdCopyGenerator({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              Post Topic or URL *
+              {bi('Post Topic or URL *', 'পোস্টের বিষয় বা লিংক *')}
             </label>
             <input
               type="text"
               value={topicOrUrl}
               onChange={(e) => setTopicOrUrl(e.target.value)}
-              placeholder="e.g. Eid Fashion Sale 30% Off or https://facebook.com/..."
+              placeholder={bi(
+                'e.g. Eid Fashion Sale 30% Off or https://facebook.com/...',
+                'যেমন: ঈদ ফ্যাশন সেল ৩০% ছাড় অথবা https://facebook.com/...'
+              )}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-fuchsia-500"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">Platform</label>
+            <label className="mb-1 block text-xs font-medium text-slate-300">
+              {bi('Platform', 'প্ল্যাটফর্ম')}
+            </label>
             <select
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
@@ -155,7 +166,7 @@ export function AiAdCopyGenerator({
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span>Goal:</span>
+            <span>{bi('Goal:', 'লক্ষ্য:')}</span>
             <select
               value={objective}
               onChange={(e) => setObjective(e.target.value)}
@@ -174,7 +185,11 @@ export function AiAdCopyGenerator({
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:from-fuchsia-500 hover:to-indigo-500 disabled:opacity-60"
           >
             {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
-            <span>{loading ? 'Generating...' : 'Generate Ad Copy'}</span>
+            <span>
+              {loading
+                ? bi('Generating...', 'তৈরি হচ্ছে...')
+                : bi('Generate Ad Copy', 'অ্যাড কপি তৈরি করুন')}
+            </span>
           </button>
         </div>
       </form>
@@ -196,7 +211,7 @@ export function AiAdCopyGenerator({
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-blue-500"
               >
                 {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                <span>{copied ? 'Copied' : 'Copy Copy'}</span>
+                <span>{copied ? bi('Copied', 'কপি হয়েছে') : bi('Copy Copy', 'কপি করুন')}</span>
               </button>
               {onAttachAdCopy && (
                 <button
@@ -204,7 +219,7 @@ export function AiAdCopyGenerator({
                   onClick={() => onAttachAdCopy(formatFullCopy())}
                   className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-500"
                 >
-                  <span>Attach to Campaign</span>
+                  <span>{bi('Attach to Campaign', 'ক্যাম্পেইনে যুক্ত করুন')}</span>
                 </button>
               )}
             </div>

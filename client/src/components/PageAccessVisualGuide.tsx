@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Check, Copy, Globe, ShieldAlert, UserCheck } from 'lucide-react';
+import { usePreferences } from './AppPreferencesProvider';
 
 interface PageAccessVisualGuideProps {
   agencyFbLink?: string;
@@ -9,10 +10,14 @@ interface PageAccessVisualGuideProps {
 
 const VISUAL_STEPS = [
   {
-    step: 'Step 1',
-    title: 'Switch to Your Facebook Page & Open Settings',
-    caption:
+    stepEn: 'Step 1',
+    stepBn: 'ধাপ ১',
+    titleEn: 'Switch to Your Facebook Page & Open Settings',
+    titleBn: 'আপনার ফেসবুক পেজে সুইচ করে Settings-এ যান',
+    captionEn:
       'Click your profile photo in the top-right corner of Facebook, switch into the Page you want to boost, then click Settings & Privacy → Settings.',
+    captionBn:
+      'ফেসবুকের ডানদিকের প্রোফাইল ছবিতে ক্লিক করে যে পেজ বুস্ট করবেন তাতে সুইচ করুন, তারপর Settings & Privacy → Settings খুলুন।',
     mockup: (
       <svg viewBox="0 0 320 150" className="w-full rounded-xl border border-slate-800 bg-slate-950">
         <rect x="0" y="0" width="320" height="28" fill="#0F172A" />
@@ -35,10 +40,14 @@ const VISUAL_STEPS = [
     ),
   },
   {
-    step: 'Step 2',
-    title: 'Open "New Pages Experience" → "Page Access"',
-    caption:
+    stepEn: 'Step 2',
+    stepBn: 'ধাপ ২',
+    titleEn: 'Open "New Pages Experience" → "Page Access"',
+    titleBn: '"New Pages Experience" → "Page Access" খুলুন',
+    captionEn:
       'In the left sidebar of Page Settings, select "New Pages Experience" (or Page Setup) and open the "Page Access" panel.',
+    captionBn:
+      'Page Settings-এর বাম পাশের মেনু থেকে "New Pages Experience" (অথবা Page Setup) সিলেক্ট করে "Page Access" প্যানেলে যান।',
     mockup: (
       <svg viewBox="0 0 320 150" className="w-full rounded-xl border border-slate-800 bg-slate-950">
         <rect x="12" y="12" width="105" height="126" rx="6" fill="#0F172A" stroke="#1E293B" />
@@ -74,10 +83,14 @@ const VISUAL_STEPS = [
     ),
   },
   {
-    step: 'Step 3',
-    title: 'Paste the AM Boost Service Profile Link',
-    caption:
+    stepEn: 'Step 3',
+    stepBn: 'ধাপ ৩',
+    titleEn: 'Paste the AM Boost Service Profile Link',
+    titleBn: 'AM Boost Service প্রোফাইল লিংক পেস্ট করুন',
+    captionEn:
       'Click "Add New", paste our copied AM Boost Service Facebook Profile link in the search box, and select our official agency profile.',
+    captionBn:
+      '"Add New"-তে ক্লিক করে কপি করা AM Boost Service ফেসবুক প্রোফাইল লিংক সার্চ বক্সে পেস্ট করুন এবং অফিশিয়াল আইডি সিলেক্ট করুন।',
     mockup: (
       <svg viewBox="0 0 320 150" className="w-full rounded-xl border border-slate-800 bg-slate-950">
         <rect x="24" y="14" width="272" height="122" rx="8" fill="#1E293B" stroke="#334155" />
@@ -103,10 +116,14 @@ const VISUAL_STEPS = [
     ),
   },
   {
-    step: 'Step 4',
-    title: 'Enable "Ads" & "Insights" (Advertiser Access)',
-    caption:
+    stepEn: 'Step 4',
+    stepBn: 'ধাপ ৪',
+    titleEn: 'Enable "Ads" & "Insights" (Advertiser Access)',
+    titleBn: '"Ads" ও "Insights" চালু করে Give Access দিন',
+    captionEn:
       'Toggle ON Ads and Insights (or Full Control if requested), click Give Access, and enter your Facebook password once to confirm.',
+    captionBn:
+      'Ads এবং Insights অপশন চালু করে Give Access-এ ক্লিক করুন এবং কনফার্ম করতে একবার আপনার ফেসবুক পাসওয়ার্ড দিন।',
     mockup: (
       <svg viewBox="0 0 320 150" className="w-full rounded-xl border border-slate-800 bg-slate-950">
         <rect x="24" y="14" width="272" height="122" rx="8" fill="#1E293B" stroke="#334155" />
@@ -135,6 +152,7 @@ const VISUAL_STEPS = [
 export function PageAccessVisualGuide({
   agencyFbLink = 'https://facebook.com/am-boost-service',
 }: PageAccessVisualGuideProps) {
+  const { bi } = usePreferences();
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
@@ -154,11 +172,16 @@ export function PageAccessVisualGuide({
           <UserCheck className="mt-0.5 h-5 w-5 shrink-0 text-blue-400" />
           <div>
             <h3 className="text-base font-bold text-white">
-              Agency Profile Link for Facebook Page Advertiser Access
+              {bi(
+                'Agency Profile Link for Facebook Page Advertiser Access',
+                'ফেসবুক পেজে Advertiser এক্সেস দেওয়ার জন্য এজেন্সি প্রোফাইল লিংক'
+              )}
             </h3>
             <p className="text-xs text-slate-400">
-              Copy this official AM Boost Service link and invite it under Page Settings → Page
-              Access.
+              {bi(
+                'Copy this official AM Boost Service link and invite it under Page Settings → Page Access.',
+                'এই অফিশিয়াল AM Boost Service লিংক কপি করে Page Settings → Page Access থেকে ইনভাইট পাঠান।'
+              )}
             </p>
           </div>
         </div>
@@ -172,7 +195,7 @@ export function PageAccessVisualGuide({
             className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-500"
           >
             {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copied ? 'Copied' : 'Copy Link'}</span>
+            <span>{copied ? bi('Copied', 'কপি হয়েছে') : bi('Copy Link', 'লিংক কপি করুন')}</span>
           </button>
         </div>
       </div>
@@ -180,15 +203,19 @@ export function PageAccessVisualGuide({
       <div className="grid gap-5 md:grid-cols-2">
         {VISUAL_STEPS.map((item) => (
           <div
-            key={item.step}
+            key={item.stepEn}
             className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/75 p-5"
           >
             <div>
               <span className="inline-block rounded-full bg-blue-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-blue-300">
-                {item.step}
+                {bi(item.stepEn, item.stepBn)}
               </span>
-              <h4 className="mt-2 text-base font-bold text-white">{item.title}</h4>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{item.caption}</p>
+              <h4 className="mt-2 text-base font-bold text-white">
+                {bi(item.titleEn, item.titleBn)}
+              </h4>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                {bi(item.captionEn, item.captionBn)}
+              </p>
             </div>
             <div className="mt-4">{item.mockup}</div>
           </div>
@@ -198,9 +225,11 @@ export function PageAccessVisualGuide({
       <div className="flex items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
         <p>
-          <strong>Never share your Facebook password:</strong> AM Boost Service only needs
-          Advertiser/Task access on your Page. You keep 100% ownership and can revoke access at any
-          time once your campaign completes.
+          <strong>{bi('Never share your Facebook password:', 'কখনো আপনার ফেসবুক পাসওয়ার্ড শেয়ার করবেন না:')}</strong>{' '}
+          {bi(
+            'AM Boost Service only needs Advertiser/Task access on your Page. You keep 100% ownership and can revoke access at any time once your campaign completes.',
+            'AM Boost Service-এর শুধুমাত্র Advertiser/Task এক্সেস প্রয়োজন। পেজের শতভাগ মালিকানা আপনার হাতেই থাকে এবং বুস্ট শেষ হলে আপনি যেকোনো সময় এক্সেস রিমুভ করতে পারবেন।'
+          )}
         </p>
       </div>
     </div>

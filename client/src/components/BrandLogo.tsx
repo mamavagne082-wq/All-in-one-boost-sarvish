@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { usePreferences } from './AppPreferencesProvider';
 
 interface BrandLogoProps {
   compact?: boolean;
@@ -6,8 +9,10 @@ interface BrandLogoProps {
 }
 
 export function BrandLogo({ compact = false, href = '/' }: BrandLogoProps) {
+  const { bi } = usePreferences();
+
   return (
-    <Link href={href} className="inline-flex items-center gap-2.5 text-white group">
+    <Link href={href} className="inline-flex items-center gap-2.5 text-white group shrink-0">
       <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 via-indigo-600 to-cyan-500 shadow-lg shadow-blue-600/30 transition group-hover:scale-105">
         <svg
           viewBox="0 0 36 36"
@@ -34,7 +39,7 @@ export function BrandLogo({ compact = false, href = '/' }: BrandLogoProps) {
             AM Boost Service
           </span>
           <span className="block text-[11px] font-medium text-blue-400">
-            এএম বুস্ট সার্ভিস · Ad Agency
+            {bi('এএম বুস্ট সার্ভিস · Ad Agency', 'এএম বুস্ট সার্ভিস · অ্যাড এজেন্সি')}
           </span>
         </div>
       )}

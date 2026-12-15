@@ -28,6 +28,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
+import { usePreferences } from '@/components/AppPreferencesProvider';
 import { InvoiceGenerator } from '@/components/InvoiceGenerator';
 import {
   AdminUserRow,
@@ -104,6 +105,7 @@ const STATUS_BADGE: Record<OrderStatus, string> = {
 };
 
 export default function AdminPage() {
+  const { bi } = usePreferences();
   const [authChecking, setAuthChecking] = useState(true);
   const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
 
@@ -569,7 +571,12 @@ export default function AdminPage() {
     return (
       <div className="flex min-h-[60vh] items-center justify-center gap-2 text-sm text-slate-400">
         <Loader2 className="h-5 w-5 animate-spin text-blue-400" />
-        <span>Verifying AM Boost Service Admin session...</span>
+        <span>
+          {bi(
+            'Verifying AM Boost Service Admin session...',
+            'AM Boost Service অ্যাডমিন সেশন যাচাই করা হচ্ছে...'
+          )}
+        </span>
       </div>
     );
   }
@@ -581,18 +588,23 @@ export default function AdminPage() {
           <div className="text-center">
             <ShieldCheck className="mx-auto h-10 w-10 text-blue-400" />
             <h1 className="mt-3 text-2xl font-bold text-white">
-              AM Boost Service — Admin Control Center
+              {bi(
+                'AM Boost Service — Admin Control Center',
+                'AM Boost Service — অ্যাডমিন কন্ট্রোল সেন্টার'
+              )}
             </h1>
             <p className="mt-1 text-xs text-slate-400">
-              Sign in with an Admin account to manage orders, wallet deposits, dynamic rates,
-              promos, and safety filters.
+              {bi(
+                'Sign in with an Admin account to manage orders, wallet deposits, dynamic rates, promos, and safety filters.',
+                'অর্ডার, ওয়ালেট ডিপোজিট, ডলার রেট, প্রোমো কোড এবং সেফটি ফিল্টার নিয়ন্ত্রণ করতে অ্যাডমিন অ্যাকাউন্ট দিয়ে লগইন করুন।'
+              )}
             </p>
           </div>
 
           <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Admin Email or Phone
+                {bi('Admin Email or Phone', 'অ্যাডমিন ইমেইল বা ফোন')}
               </label>
               <input
                 type="text"
@@ -604,7 +616,9 @@ export default function AdminPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Password</label>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                {bi('Password', 'পাসওয়ার্ড')}
+              </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
@@ -630,7 +644,7 @@ export default function AdminPage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
             >
               {loginLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>Sign In to Admin Panel</span>
+              <span>{bi('Sign In to Admin Panel', 'অ্যাডমিন প্যানেলে লগইন করুন')}</span>
             </button>
           </form>
         </div>
@@ -647,7 +661,7 @@ export default function AdminPage() {
             AM Boost Service (এএম বুস্ট সার্ভিস) · Dynamic Control
           </span>
           <h1 className="mt-2 text-3xl font-bold text-white">
-            AM Boost Service — Admin Control Center
+            {bi('AM Boost Service — Admin Control Center', 'AM Boost Service — অ্যাডমিন কন্ট্রোল সেন্টার')}
           </h1>
         </div>
 
@@ -657,7 +671,7 @@ export default function AdminPage() {
           className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 hover:border-blue-500"
         >
           <RefreshCw className="h-4 w-4" />
-          <span>Refresh All</span>
+          <span>{bi('Refresh All', 'সব রিফ্রেশ করুন')}</span>
         </button>
       </div>
 
@@ -665,13 +679,14 @@ export default function AdminPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
           <span className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Users className="h-3.5 w-3.5 text-blue-400" /> Total Users
+            <Users className="h-3.5 w-3.5 text-blue-400" /> {bi('Total Users', 'মোট ইউজার')}
           </span>
           <p className="mt-1 text-2xl font-bold text-white">{analytics.totalUsers}</p>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
           <span className="flex items-center gap-1.5 text-xs text-slate-400">
-            <DollarSign className="h-3.5 w-3.5 text-emerald-400" /> Total Revenue (BDT)
+            <DollarSign className="h-3.5 w-3.5 text-emerald-400" />{' '}
+            {bi('Total Revenue (BDT)', 'মোট আয় (টাকা)')}
           </span>
           <p className="mt-1 text-2xl font-bold text-emerald-400">
             ৳{analytics.totalRevenueBDT.toLocaleString()}
@@ -679,13 +694,15 @@ export default function AdminPage() {
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
           <span className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Zap className="h-3.5 w-3.5 text-cyan-400" /> Active Campaigns
+            <Zap className="h-3.5 w-3.5 text-cyan-400" />{' '}
+            {bi('Active Campaigns', 'চলমান ক্যাম্পেইন')}
           </span>
           <p className="mt-1 text-2xl font-bold text-white">{analytics.activeCount}</p>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
           <span className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Clock className="h-3.5 w-3.5 text-amber-400" /> Pending / Flagged
+            <Clock className="h-3.5 w-3.5 text-amber-400" />{' '}
+            {bi('Pending / Flagged', 'পেন্ডিং / ফ্ল্যাগড')}
           </span>
           <p className="mt-1 text-2xl font-bold text-amber-300">{analytics.pendingCount}</p>
         </div>
@@ -694,17 +711,44 @@ export default function AdminPage() {
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-4">
         {[
-          { id: 'orders' as const, label: `Orders (${orders.length})`, icon: ClipboardList },
+          {
+            id: 'orders' as const,
+            label: bi(`Orders (${orders.length})`, `অর্ডারসমূহ (${orders.length})`),
+            icon: ClipboardList,
+          },
           {
             id: 'wallet' as const,
-            label: `Wallet Deposits (${analytics.pendingDeposits})`,
+            label: bi(
+              `Wallet Deposits (${analytics.pendingDeposits})`,
+              `ওয়ালেট ডিপোজিট (${analytics.pendingDeposits})`
+            ),
             icon: Wallet,
           },
-          { id: 'promos' as const, label: `Promo Codes (${promos.length})`, icon: Tag },
-          { id: 'settings' as const, label: 'Global Config & Pricing', icon: SettingsIcon },
-          { id: 'blacklist' as const, label: 'Keywords & URLs Filter', icon: ShieldAlert },
-          { id: 'users' as const, label: `Users (${users.length})`, icon: Users },
-          { id: 'inbox' as const, label: `Inbox (${threads.length})`, icon: MessageSquare },
+          {
+            id: 'promos' as const,
+            label: bi(`Promo Codes (${promos.length})`, `প্রোমো কোড (${promos.length})`),
+            icon: Tag,
+          },
+          {
+            id: 'settings' as const,
+            label: bi('Global Config & Pricing', 'প্রাইসিং ও গ্লোবাল কনফিগ'),
+            icon: SettingsIcon,
+          },
+          {
+            id: 'blacklist' as const,
+            label: bi('Keywords & URLs Filter', 'কিওয়ার্ড ও লিংক ফিল্টার'),
+            icon: ShieldAlert,
+          },
+          {
+            id: 'users' as const,
+            label: bi(`Users (${users.length})`, `ইউজার (${users.length})`),
+            icon: Users,
+          },
+          {
+            id: 'inbox' as const,
+            label: bi(`Inbox (${threads.length})`, `ইনবক্স (${threads.length})`),
+            icon: MessageSquare,
+          },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -780,7 +824,10 @@ export default function AdminPage() {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search Order ID, TrxID, phone, or client name..."
+              placeholder={bi(
+                'Search Order ID, TrxID, phone, or client name...',
+                'অর্ডার আইডি, TrxID, ফোন বা ক্লায়েন্টের নাম দিয়ে খুঁজুন...'
+              )}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-blue-500"
             />
           </div>
@@ -1253,7 +1300,7 @@ export default function AdminPage() {
         >
           <div>
             <h2 className="text-lg font-bold text-white">
-              Dynamic Exchange Rate &amp; Pricing Engine
+              {bi('Dynamic Exchange Rate & Pricing Engine', 'ডায়নামিক ডলার রেট ও প্রাইসিং ইঞ্জিন')}
             </h2>
             <p className="text-xs text-slate-400">
               Formula: Total BDT = ((Base USD × USD Rate) + Agency Fee) × (1 + VAT%). Saving
@@ -1831,7 +1878,9 @@ export default function AdminPage() {
       {activeTab === 'inbox' && (
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
-            <h2 className="mb-3 text-sm font-bold text-white">Client Conversations</h2>
+            <h2 className="mb-3 text-sm font-bold text-white">
+              {bi('Client Conversations', 'ক্লায়েন্ট মেসেজ তালিকা')}
+            </h2>
             {threads.length === 0 ? (
               <p className="text-xs text-slate-500">No client messages yet.</p>
             ) : (

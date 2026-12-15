@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Calculator, Eye, MessageCircle, TrendingUp, Users } from 'lucide-react';
+import { usePreferences } from './AppPreferencesProvider';
 import { CampaignObjective, Platform } from '@/lib/api';
 
 interface LiveReachCalculatorProps {
@@ -71,6 +72,7 @@ const OBJECTIVE_MODIFIER: Record<
 };
 
 export function LiveReachCalculator({ usdRate = 130 }: LiveReachCalculatorProps) {
+  const { bi } = usePreferences();
   const [platform, setPlatform] = useState<Platform>('Facebook Boost');
   const [serviceType, setServiceType] = useState<CampaignObjective>('Messages (Inbox/WhatsApp)');
   const [currency, setCurrency] = useState<'USD' | 'BDT'>('USD');
@@ -118,9 +120,14 @@ export function LiveReachCalculator({ usdRate = 130 }: LiveReachCalculatorProps)
             <Calculator className="h-5 w-5" />
           </span>
           <div>
-            <h2 className="text-lg font-bold text-white">Live Reach &amp; Results Calculator</h2>
+            <h2 className="text-lg font-bold text-white">
+              {bi('Live Reach & Results Calculator', 'লাইভ রিচ ও ফলাফল ক্যালকুলেটর')}
+            </h2>
             <p className="text-xs text-slate-400">
-              Preview estimated Reach, Impressions, and Messages/Results before launching.
+              {bi(
+                'Preview estimated Reach, Impressions, and Messages/Results before launching.',
+                'অর্ডার করার আগে আনুমানিক রিচ, ইম্প্রেশন এবং মেসেজ/ফলাফল দেখে নিন।'
+              )}
             </p>
           </div>
         </div>
@@ -149,7 +156,9 @@ export function LiveReachCalculator({ usdRate = 130 }: LiveReachCalculatorProps)
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">Platform</label>
+          <label className="mb-1 block text-xs font-medium text-slate-300">
+            {bi('Platform', 'প্ল্যাটফর্ম')}
+          </label>
           <select
             value={platform}
             onChange={(e) => setPlatform(e.target.value as Platform)}
@@ -164,7 +173,9 @@ export function LiveReachCalculator({ usdRate = 130 }: LiveReachCalculatorProps)
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">Service Objective</label>
+          <label className="mb-1 block text-xs font-medium text-slate-300">
+            {bi('Service Objective', 'ক্যাম্পেইনের লক্ষ্য')}
+          </label>
           <select
             value={serviceType}
             onChange={(e) => setServiceType(e.target.value as CampaignObjective)}
@@ -180,7 +191,7 @@ export function LiveReachCalculator({ usdRate = 130 }: LiveReachCalculatorProps)
 
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-300">
-            Budget ({currency})
+            {bi(`Budget (${currency})`, `বাজেট (${currency})`)}
           </label>
           <input
             type="number"
@@ -192,7 +203,9 @@ export function LiveReachCalculator({ usdRate = 130 }: LiveReachCalculatorProps)
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">Duration (Days)</label>
+          <label className="mb-1 block text-xs font-medium text-slate-300">
+            {bi('Duration (Days)', 'সময়কাল (দিন)')}
+          </label>
           <input
             type="number"
             min={1}
@@ -208,27 +221,29 @@ export function LiveReachCalculator({ usdRate = 130 }: LiveReachCalculatorProps)
       <div className="mt-5 grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-800 bg-slate-950/90 p-4">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Estimated Reach</span>
+            <span>{bi('Estimated Reach', 'আনুমানিক রিচ')}</span>
             <Users className="h-4 w-4 text-blue-400" />
           </div>
           <p className="mt-2 text-xl font-extrabold text-white">
             {estimate.minReach.toLocaleString()} – {estimate.maxReach.toLocaleString()}
           </p>
           <p className="mt-1 text-[11px] text-slate-500">
-            ~{estimate.dailyReach.toLocaleString()} people / day ({estimate.days} days)
+            ~{estimate.dailyReach.toLocaleString()} {bi('people / day', 'জন / দিন')} ({estimate.days}{' '}
+            {bi('days', 'দিন')})
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-950/90 p-4">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Estimated Impressions</span>
+            <span>{bi('Estimated Impressions', 'আনুমানিক ইম্প্রেশন')}</span>
             <Eye className="h-4 w-4 text-indigo-400" />
           </div>
           <p className="mt-2 text-xl font-extrabold text-white">
             {estimate.minImpressions.toLocaleString()} – {estimate.maxImpressions.toLocaleString()}
           </p>
           <p className="mt-1 text-[11px] text-slate-500">
-            Daily spend: ${(estimate.budgetUSD / estimate.days).toFixed(2)}/day
+            {bi('Daily spend:', 'দৈনিক খরচ:')} ${(estimate.budgetUSD / estimate.days).toFixed(2)}/
+            {bi('day', 'দিন')}
           </p>
         </div>
 
@@ -245,7 +260,10 @@ export function LiveReachCalculator({ usdRate = 130 }: LiveReachCalculatorProps)
             {estimate.minResults.toLocaleString()} – {estimate.maxResults.toLocaleString()}
           </p>
           <p className="mt-1 text-[11px] text-slate-500">
-            Estimated performance based on {platform} benchmarks
+            {bi(
+              `Estimated performance based on ${platform} benchmarks`,
+              `${platform} বেঞ্চমার্ক অনুযায়ী আনুমানিক ফলাফল`
+            )}
           </p>
         </div>
       </div>

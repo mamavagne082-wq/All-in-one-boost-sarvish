@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { jsPDF } from 'jspdf';
 import { CheckCircle2, Download, FileText, Mail, Printer, X } from 'lucide-react';
+import { usePreferences } from './AppPreferencesProvider';
 import { AgencySettings, AuthUser, BoostOrder } from '@/lib/api';
 
 interface InvoiceGeneratorProps {
@@ -21,6 +22,7 @@ export function InvoiceGenerator({
       'Terms & Policy: AM Boost Service operates strictly as a paid advertising agency. Clients are 100% responsible for submitted content.',
   },
 }: InvoiceGeneratorProps) {
+  const { bi } = usePreferences();
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const isWhiteLabel = Boolean(invoiceSettings.whiteLabelMode);
@@ -218,18 +220,18 @@ export function InvoiceGenerator({
         <button
           type="button"
           onClick={() => setPreviewOpen(true)}
-          title="View Printable Invoice"
+          title={bi('View Printable Invoice', 'প্রিন্টযোগ্য ইনভয়েস দেখুন')}
           className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:border-blue-500"
         >
           <FileText className="h-3 w-3 text-blue-400" />
-          <span>Invoice</span>
+          <span>{bi('Invoice', 'ইনভয়েস')}</span>
         </button>
 
         {order.paymentVerified && (
           <button
             type="button"
             onClick={handleDownloadPdf}
-            title="Download Paid PDF Invoice"
+            title={bi('Download Paid PDF Invoice', 'পেইড PDF ইনভয়েস ডাউনলোড করুন')}
             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
           >
             <Download className="h-3 w-3" />
@@ -257,40 +259,45 @@ export function InvoiceGenerator({
 
             <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
               <div>
-                <span className="text-slate-500">Invoice ID</span>
+                <span className="text-slate-500">{bi('Invoice ID', 'ইনভয়েস আইডি')}</span>
                 <p className="font-mono font-bold text-slate-900">{invoiceId}</p>
               </div>
               <div>
-                <span className="text-slate-500">Date</span>
+                <span className="text-slate-500">{bi('Date', 'তারিখ')}</span>
                 <p className="font-semibold text-slate-900">{formattedDate}</p>
               </div>
               <div>
-                <span className="text-slate-500">Client Name</span>
+                <span className="text-slate-500">{bi('Client Name', 'ক্লায়েন্টের নাম')}</span>
                 <p className="font-semibold text-slate-900">
                   {client.name}
                   {order.clientTag ? ` (${order.clientTag})` : ''}
                 </p>
               </div>
               <div>
-                <span className="text-slate-500">Status</span>
+                <span className="text-slate-500">{bi('Status', 'স্ট্যাটাস')}</span>
                 <p
                   className={`inline-flex items-center gap-1 font-bold ${
                     order.paymentVerified ? 'text-emerald-600' : 'text-amber-600'
                   }`}
                 >
                   {order.paymentVerified && <CheckCircle2 className="h-3.5 w-3.5" />}
-                  <span>{invoiceStatus}</span>
+                  <span>
+                    {order.paymentVerified
+                      ? bi('Paid', 'পরিশোধিত (Paid)')
+                      : bi('Pending Verification', 'যাচাই চলছে')}
+                  </span>
                 </p>
               </div>
             </div>
 
             <div className="mt-4 rounded-xl bg-slate-100 p-3 text-xs">
-              <p className="font-bold text-slate-800">Service Details</p>
+              <p className="font-bold text-slate-800">{bi('Service Details', 'সার্ভিসের বিবরণ')}</p>
               <p className="mt-1 text-slate-600">
-                {order.platform} · {order.serviceType} · {order.objective} ({order.durationDays} days)
+                {order.platform} · {order.serviceType} · {order.objective} ({order.durationDays}{' '}
+                {bi('days', 'দিন')})
               </p>
               <p className="mt-0.5 text-slate-500">
-                Method: {order.paymentMethod} | TrxID: {order.trxId}
+                {bi('Method:', 'মাধ্যম:')} {order.paymentMethod} | TrxID: {order.trxId}
               </p>
             </div>
 
@@ -298,21 +305,23 @@ export function InvoiceGenerator({
               {invoiceSettings.showFeeBreakdown ? (
                 <>
                   <div className="flex justify-between text-slate-600">
-                    <span>Base Budget (${order.budgetUSD.toFixed(2)})</span>
+                    <span>
+                      {bi('Base Budget', 'মূল বাজেট')} (${order.budgetUSD.toFixed(2)})
+                    </span>
                     <span>৳{baseBDT.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>Service Fee</span>
+                    <span>{bi('Service Fee', 'সার্ভিস ফি')}</span>
                     <span>৳{feeBDT.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>System VAT</span>
+                    <span>{bi('System VAT', 'সিস্টেম ভ্যাট')}</span>
                     <span>৳{vatBDT.toLocaleString()}</span>
                   </div>
                 </>
               ) : (
                 <div className="flex justify-between text-slate-600">
-                  <span>{order.platform} Flat Package Total</span>
+                  <span>{order.platform} {bi('Flat Package Total', 'ফ্ল্যাট প্যাকেজ মোট')}</span>
                   <span>
                     ৳{(order.totalBDT + discountBDT + resellerDiscountBDT).toLocaleString()}
                   </span>
@@ -320,18 +329,24 @@ export function InvoiceGenerator({
               )}
               {resellerDiscountBDT > 0 && (
                 <div className="flex justify-between font-semibold text-indigo-600">
-                  <span>Partner Discount ({order.resellerDiscountPercent}%)</span>
+                  <span>
+                    {bi('Partner Discount', 'পার্টনার ছাড়')} ({order.resellerDiscountPercent}%)
+                  </span>
                   <span>- ৳{resellerDiscountBDT.toLocaleString()}</span>
                 </div>
               )}
               {discountBDT > 0 && (
                 <div className="flex justify-between font-semibold text-emerald-600">
-                  <span>Promo ({order.promoCode})</span>
+                  <span>
+                    {bi('Promo', 'প্রোমো')} ({order.promoCode})
+                  </span>
                   <span>- ৳{discountBDT.toLocaleString()}</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-extrabold text-slate-900">
-                <span>Total ({invoiceStatus})</span>
+                <span>
+                  {bi('Total', 'সর্বমোট')} ({invoiceStatus})
+                </span>
                 <span>৳{order.totalBDT.toLocaleString()}</span>
               </div>
             </div>
@@ -346,7 +361,7 @@ export function InvoiceGenerator({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
                 <Mail className="h-3.5 w-3.5" />
-                <span>Email Invoice</span>
+                <span>{bi('Email Invoice', 'ইমেইল করুন')}</span>
               </a>
               <button
                 type="button"
@@ -354,7 +369,7 @@ export function InvoiceGenerator({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
                 <Printer className="h-3.5 w-3.5" />
-                <span>Print</span>
+                <span>{bi('Print', 'প্রিন্ট')}</span>
               </button>
               <button
                 type="button"
@@ -362,7 +377,7 @@ export function InvoiceGenerator({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Download PDF</span>
+                <span>{bi('Download PDF', 'PDF ডাউনলোড')}</span>
               </button>
             </div>
           </div>

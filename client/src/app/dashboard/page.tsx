@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { AdsPerformanceChart } from '@/components/AdsPerformanceChart';
 import { AiAdCopyGenerator } from '@/components/AiAdCopyGenerator';
+import { usePreferences } from '@/components/AppPreferencesProvider';
 import { DisclaimerBanner } from '@/components/LegalDisclaimer';
 import { InvoiceGenerator } from '@/components/InvoiceGenerator';
 import { LiveReachCalculator } from '@/components/LiveReachCalculator';
@@ -113,6 +114,7 @@ const STATUS_STYLE: Record<OrderStatus, string> = {
 };
 
 export default function DashboardPage() {
+  const { bi } = usePreferences();
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
@@ -579,7 +581,9 @@ export default function DashboardPage() {
     return (
       <div className="flex min-h-[60vh] items-center justify-center gap-2 text-sm text-slate-400">
         <Loader2 className="h-5 w-5 animate-spin text-blue-400" />
-        <span>Loading AM Boost Service Ads Manager...</span>
+        <span>
+          {bi('Loading AM Boost Service Ads Manager...', 'AM Boost Service অ্যাডস ম্যানেজার লোড হচ্ছে...')}
+        </span>
       </div>
     );
   }
@@ -590,11 +594,13 @@ export default function DashboardPage() {
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl">
           <BarChart3 className="mx-auto h-10 w-10 text-blue-400" />
           <h1 className="mt-4 text-2xl font-bold text-white">
-            Sign Up or Log In to Access Ads Manager
+            {bi('Sign Up or Log In to Access Ads Manager', 'অ্যাডস ম্যানেজার খুলতে সাইন আপ বা লগইন করুন')}
           </h1>
           <p className="mt-2 text-sm text-slate-400">
-            AM Boost Service (এএম বুস্ট সার্ভিস) requires registration before launching boost
-            campaigns, topping up your wallet, or viewing live ad metrics.
+            {bi(
+              'AM Boost Service requires registration before launching boost campaigns, topping up your wallet, or viewing live ad metrics.',
+              'বুস্ট ক্যাম্পেইন চালু করতে, ওয়ালেটে টাকা জমা দিতে অথবা লাইভ মেট্রিক্স দেখতে প্রথমে সাইন আপ বা লগইন করুন।'
+            )}
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
@@ -602,14 +608,14 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-500"
             >
               <UserPlus className="h-4 w-4" />
-              <span>Sign Up First</span>
+              <span>{bi('Sign Up First', 'প্রথমে সাইন আপ করুন')}</span>
             </Link>
             <Link
               href="/login"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-5 py-2.5 text-sm font-semibold text-slate-200 hover:border-blue-500"
             >
               <LogIn className="h-4 w-4" />
-              <span>Log In</span>
+              <span>{bi('Log In', 'লগইন')}</span>
             </Link>
           </div>
         </div>
@@ -632,15 +638,15 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/85 p-5">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-blue-400">
-            AM Boost Service · Meta Ads Manager Workspace
+            {bi('AM Boost Service · Meta Ads Manager Workspace', 'AM Boost Service · মেটা অ্যাডস ম্যানেজার ওয়ার্কস্পেস')}
           </span>
           <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-bold text-white">
             <span>
-              Welcome, {user.name} ({user.phone})
+              {bi('Welcome,', 'স্বাগতম,')} {user.name} ({user.phone})
             </span>
             {resellerPct > 0 && (
               <span className="rounded-full border border-indigo-400/50 bg-indigo-500/20 px-2.5 py-0.5 text-xs font-semibold text-indigo-200">
-                Reseller Partner · {resellerPct}% OFF
+                {bi('Reseller Partner', 'রিসেলার পার্টনার')} · {resellerPct}% {bi('OFF', 'ছাড়')}
               </span>
             )}
           </h1>
@@ -651,7 +657,7 @@ export default function DashboardPage() {
             <Wallet className="h-5 w-5 text-emerald-400" />
             <div>
               <span className="block text-[10px] font-semibold uppercase text-emerald-300">
-                Wallet Balance
+                {bi('Wallet Balance', 'ওয়ালেট ব্যালেন্স')}
               </span>
               <span className="text-base font-extrabold text-white">
                 ৳{walletBalanceBDT.toLocaleString()}
@@ -663,7 +669,7 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500"
             >
               <PlusCircle className="h-3.5 w-3.5" />
-              <span>{showTopUp ? 'Close' : 'Top Up'}</span>
+              <span>{showTopUp ? bi('Close', 'বন্ধ') : bi('Top Up', 'টাকা যোগ করুন')}</span>
             </button>
           </div>
 
@@ -673,7 +679,7 @@ export default function DashboardPage() {
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-blue-500"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>Refresh</span>
+            <span>{bi('Refresh', 'রিফ্রেশ')}</span>
           </button>
         </div>
       </div>
@@ -685,14 +691,14 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2">
               <Wallet className="h-5 w-5 text-emerald-400" />
               <h2 className="text-lg font-bold text-white">
-                Deposit Funds to AM Boost Wallet (1-Click Boosts)
+                {bi('Deposit Funds to AM Boost Wallet (1-Click Boosts)', 'AM Boost ওয়ালেটে টাকা জমা দিন (১-ক্লিক বুস্ট)')}
               </h2>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Amount (BDT ৳)
+                  {bi('Amount (BDT ৳)', 'পরিমাণ (টাকা ৳)')}
                 </label>
                 <input
                   type="number"
@@ -705,7 +711,7 @@ export default function DashboardPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Payment Method
+                  {bi('Payment Method', 'পেমেন্ট মাধ্যম')}
                 </label>
                 <select
                   value={depositMethod}
@@ -769,12 +775,14 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
             >
               {depositLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>Submit Deposit for Approval</span>
+              <span>{bi('Submit Deposit for Approval', 'অ্যাপ্রুভালের জন্য জমা দিন')}</span>
             </button>
           </form>
 
           <div className="space-y-2">
-            <h3 className="text-sm font-bold text-white">Recent Wallet Transactions</h3>
+            <h3 className="text-sm font-bold text-white">
+              {bi('Recent Wallet Transactions', 'সাম্প্রতিক ওয়ালেট লেনদেন')}
+            </h3>
             <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
               {walletTxs.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
@@ -817,14 +825,19 @@ export default function DashboardPage() {
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-300">
               <BookOpen className="h-3.5 w-3.5" />
-              Step 1 · Facebook Page Access &amp; Onboarding Tutorial
+              {bi('Step 1 · Facebook Page Access & Onboarding Tutorial', 'ধাপ ১ · ফেসবুক পেজ এক্সেস ও অনবোর্ডিং টিউটোরিয়াল')}
             </span>
             <h2 className="mt-2 text-xl font-bold text-white">
-              Grant Page Advertiser / Admin Access to AM Boost Service
+              {bi(
+                'Grant Page Advertiser / Admin Access to AM Boost Service',
+                'AM Boost Service-কে পেজের Advertiser / Admin এক্সেস দিন'
+              )}
             </h2>
             <p className="mt-1 text-xs text-slate-400">
-              Copy our Agency Profile link below and add it under your Facebook Page → Settings →
-              Page Access before or right after payment.
+              {bi(
+                'Copy our Agency Profile link below and add it under your Facebook Page → Settings → Page Access before or right after payment.',
+                'নিচের এজেন্সি প্রোফাইল লিংক কপি করে পেমেন্টের আগে বা পরে আপনার ফেসবুক পেজের Settings → Page Access-এ যুক্ত করুন।'
+              )}
             </p>
           </div>
 
@@ -837,17 +850,29 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-500"
             >
               {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+              <span>{copiedLink ? bi('Copied', 'কপি হয়েছে') : bi('Copy Link', 'লিংক কপি করুন')}</span>
             </button>
           </div>
         </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            '1. Open your Facebook Page & switch to the Page profile.',
-            '2. Go to Settings & Privacy → Settings → Page Setup / Page Access.',
-            '3. Click "Add New" next to People with Facebook or Task Access.',
-            '4. Paste the AM Boost Service link above & grant Advertiser / Admin access.',
+            bi(
+              '1. Open your Facebook Page & switch to the Page profile.',
+              '১. আপনার ফেসবুক পেজ খুলুন এবং পেজ প্রোফাইলে সুইচ করুন।'
+            ),
+            bi(
+              '2. Go to Settings & Privacy → Settings → Page Setup / Page Access.',
+              '২. Settings & Privacy → Settings → Page Setup / Page Access-এ যান।'
+            ),
+            bi(
+              '3. Click "Add New" next to People with Facebook or Task Access.',
+              '৩. People with Facebook বা Task Access-এর পাশে "Add New" ক্লিক করুন।'
+            ),
+            bi(
+              '4. Paste the AM Boost Service link above & grant Advertiser / Admin access.',
+              '৪. উপরের AM Boost Service লিংক পেস্ট করে Advertiser / Admin এক্সেস দিন।'
+            ),
           ].map((step) => (
             <div
               key={step}
@@ -866,11 +891,19 @@ export default function DashboardPage() {
               onChange={(e) => setPageAccessGranted(e.target.checked)}
               className="h-4 w-4 rounded border-slate-600 accent-blue-600"
             />
-            <span>I have granted Page Access to the AM Boost Service Profile</span>
+            <span>
+              {bi(
+                'I have granted Page Access to the AM Boost Service Profile',
+                'আমি AM Boost Service প্রোফাইলে পেজ এক্সেস দিয়েছি'
+              )}
+            </span>
           </label>
 
           <Link href="/faq" className="text-xs font-semibold text-blue-400 hover:underline">
-            View Step-by-Step Visual Picture Guide &amp; FAQs →
+            {bi(
+              'View Step-by-Step Visual Picture Guide & FAQs →',
+              'ধাপে ধাপে ছবিসহ গাইড ও প্রশ্নোত্তর দেখুন →'
+            )}
           </Link>
         </div>
       </section>
@@ -897,22 +930,22 @@ export default function DashboardPage() {
           <div className="flex items-center gap-2">
             <Target className="h-5 w-5 text-blue-400" />
             <h2 className="text-xl font-bold text-white">
-              Create Campaign · Ads Manager Builder
+              {bi('Create Campaign · Ads Manager Builder', 'নতুন ক্যাম্পেইন তৈরি করুন · Ads Manager')}
             </h2>
           </div>
           <span className="text-xs text-slate-400">
-            Rate: ৳{budgetCalc.usdRate}/USD · Fee:{' '}
+            {bi('Rate:', 'ডলার রেট:')} ৳{budgetCalc.usdRate}/USD · {bi('Fee:', 'ফি:')}{' '}
             {settings.agencyFeeType === 'flat'
               ? `৳${settings.flatCommissionBDT}`
               : `${settings.commissionFee}%`}{' '}
-            · VAT: {settings.vatPercent}%
+            · {bi('VAT:', 'ভ্যাট:')} {settings.vatPercent}%
           </span>
         </div>
 
         {/* Platform Selector */}
         <div>
           <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Platform &amp; Service
+            {bi('Platform & Service', 'প্ল্যাটফর্ম ও সার্ভিস')}
           </span>
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
             {PLATFORMS.map((p) => {
@@ -983,7 +1016,7 @@ export default function DashboardPage() {
         <div className="grid gap-4 lg:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              Campaign Objective (Facebook Style)
+              {bi('Campaign Objective (Facebook Style)', 'ক্যাম্পেইনের লক্ষ্য (ফেসবুক স্টাইল)')}
             </label>
             <select
               value={objective}
@@ -1000,7 +1033,7 @@ export default function DashboardPage() {
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              Format / Package Note
+              {bi('Format / Package Note', 'ফরম্যাট / প্যাকেজ নোট')}
             </label>
             <input
               type="text"
@@ -1011,14 +1044,17 @@ export default function DashboardPage() {
               }
               disabled={platform === 'Combo Packages'}
               onChange={(e) => setServiceType(e.target.value)}
-              placeholder="e.g. Video Boost / 5K Followers / Job Ad"
+              placeholder={bi(
+                'e.g. Video Boost / 5K Followers / Job Ad',
+                'যেমন: ভিডিও বুস্ট / ৫হাজার ফলোয়ার / জব অ্যাড'
+              )}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500 disabled:opacity-70"
             />
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              Post / Video / Page URL *
+              {bi('Post / Video / Page URL *', 'পোস্ট / ভিডিও / পেজ লিংক *')}
             </label>
             <div className="relative">
               <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -1027,7 +1063,10 @@ export default function DashboardPage() {
                 required
                 value={postUrl}
                 onChange={(e) => setPostUrl(e.target.value)}
-                placeholder="Paste Facebook / TikTok / YouTube link..."
+                placeholder={bi(
+                  'Paste Facebook / TikTok / YouTube link...',
+                  'ফেসবুক / টিকটক / ইউটিউব পোস্টের লিংক পেস্ট করুন...'
+                )}
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
               />
             </div>
@@ -1036,11 +1075,13 @@ export default function DashboardPage() {
 
         {/* Detailed Audience Targeting */}
         <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-4 sm:p-5">
-          <h3 className="text-sm font-bold text-white">Detailed Audience Targeting</h3>
+          <h3 className="text-sm font-bold text-white">
+            {bi('Detailed Audience Targeting', 'বিস্তারিত অডিয়েন্স টার্গেটিং')}
+          </h3>
 
           <div>
             <span className="mb-2 block text-xs font-medium text-slate-400">
-              Target Countries (Click to toggle)
+              {bi('Target Countries (Click to toggle)', 'টার্গেট দেশ (সিলেক্ট করতে ক্লিক করুন)')}
             </span>
             <div className="flex flex-wrap gap-2">
               {COUNTRY_PRESETS.map((country) => {
@@ -1082,7 +1123,7 @@ export default function DashboardPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Specific City / Area
+                {bi('Specific City / Area', 'নির্দিষ্ট শহর / এলাকা')}
               </label>
               <input
                 type="text"
@@ -1093,7 +1134,9 @@ export default function DashboardPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Min Age</label>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                {bi('Min Age', 'সর্বনিম্ন বয়স')}
+              </label>
               <input
                 type="number"
                 min={13}
@@ -1104,7 +1147,9 @@ export default function DashboardPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Max Age</label>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                {bi('Max Age', 'সর্বোচ্চ বয়স')}
+              </label>
               <input
                 type="number"
                 min={18}
@@ -1115,22 +1160,27 @@ export default function DashboardPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Gender</label>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                {bi('Gender', 'লিঙ্গ (Gender)')}
+              </label>
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value as TargetGender)}
                 className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
               >
-                <option value="All">All Genders</option>
-                <option value="Men">Men</option>
-                <option value="Women">Women</option>
+                <option value="All">{bi('All Genders', 'সকল (নারী-পুরুষ)')}</option>
+                <option value="Men">{bi('Men', 'শুধু পুরুষ')}</option>
+                <option value="Women">{bi('Women', 'শুধু নারী')}</option>
               </select>
             </div>
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              Target Audience / Niche Keywords (e.g. Job Applicants, Shoppers)
+              {bi(
+                'Target Audience / Niche Keywords (e.g. Job Applicants, Shoppers)',
+                'টার্গেট অডিয়েন্স / নিশ কিওয়ার্ড (যেমন: চাকরি প্রার্থী, ক্রেতা)'
+              )}
             </label>
             <input
               type="text"
@@ -1160,7 +1210,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-sm font-bold text-white">
                 <Calculator className="h-4 w-4 text-blue-400" />
-                Dynamic Exchange Rate &amp; Budget
+                {bi('Dynamic Exchange Rate & Budget', 'ডায়নামিক ডলার রেট ও বাজেট')}
               </span>
               {platform !== 'Combo Packages' && (
                 <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-xs">
@@ -1340,7 +1390,7 @@ export default function DashboardPage() {
               </div>
             )}
             <div className="flex justify-between border-t border-slate-800 pt-2 text-base font-bold text-white">
-              <span>Total BDT Payable</span>
+              <span>{bi('Total BDT Payable', 'সর্বমোট প্রদেয় টাকা')}</span>
               <span className="text-blue-400">৳{budgetCalc.totalBDT.toLocaleString()}</span>
             </div>
 
@@ -1382,7 +1432,7 @@ export default function DashboardPage() {
         <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-4 sm:p-5">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <CreditCard className="h-4 w-4 text-blue-400" />
-            <span>Payment Channel &amp; Verification</span>
+            <span>{bi('Payment Channel & Verification', 'পেমেন্ট মাধ্যম ও ভেরিফিকেশন')}</span>
           </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -1480,7 +1530,12 @@ export default function DashboardPage() {
               onChange={(e) => setDisclaimerAccepted(e.target.checked)}
               className="h-4 w-4 rounded border-slate-600 accent-blue-600"
             />
-            <span>I agree to the AM Boost Service Terms &amp; Disclaimer</span>
+            <span>
+              {bi(
+                'I agree to the AM Boost Service Terms & Disclaimer',
+                'আমি AM Boost Service-এর শর্তাবলী ও বিজ্ঞপ্তির সাথে একমত'
+              )}
+            </span>
           </label>
         </div>
 
@@ -1510,8 +1565,14 @@ export default function DashboardPage() {
               <ShieldCheck className="h-4 w-4" />
               <span>
                 {paymentMethod === 'Wallet'
-                  ? `1-Click Wallet Pay & Launch (৳${budgetCalc.totalBDT.toLocaleString()})`
-                  : `Publish Campaign for Verification (৳${budgetCalc.totalBDT.toLocaleString()})`}
+                  ? bi(
+                      `1-Click Wallet Pay & Launch (৳${budgetCalc.totalBDT.toLocaleString()})`,
+                      `১-ক্লিক ওয়ালেট পে ও লঞ্চ (৳${budgetCalc.totalBDT.toLocaleString()})`
+                    )
+                  : bi(
+                      `Publish Campaign for Verification (৳${budgetCalc.totalBDT.toLocaleString()})`,
+                      `ভেরিফিকেশনের জন্য অর্ডার সাবমিট করুন (৳${budgetCalc.totalBDT.toLocaleString()})`
+                    )}
               </span>
             </>
           )}
@@ -1526,11 +1587,13 @@ export default function DashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-6 py-4">
           <div>
             <h2 className="text-lg font-bold text-white">
-              Live Ads Manager · Your Isolated Campaigns
+              {bi('Live Ads Manager · Your Isolated Campaigns', 'লাইভ অ্যাডস ম্যানেজার · আপনার ক্যাম্পেইনসমূহ')}
             </h2>
             <p className="text-xs text-slate-400">
-              Showing campaigns strictly owned by your account with Meta Marketing API metrics
-              (Spend, Reach, Impressions, Results, CPC/CPM/CPL).
+              {bi(
+                'Showing campaigns strictly owned by your account with Meta Marketing API metrics (Spend, Reach, Impressions, Results, CPC/CPM/CPL).',
+                'শুধুমাত্র আপনার নিজস্ব ক্যাম্পেইনগুলোর খরচ, রিচ, ইম্প্রেশন ও ফলাফল এখানে সুরক্ষিতভাবে প্রদর্শিত হচ্ছে।'
+              )}
             </p>
             {metaSyncStatus && (
               <p className="mt-1 text-[11px] font-medium text-cyan-300">{metaSyncStatus}</p>
@@ -1570,15 +1633,15 @@ export default function DashboardPage() {
             <table className="w-full min-w-[1180px] text-left text-xs">
               <thead className="border-b border-slate-800 bg-slate-950/70 uppercase text-slate-400">
                 <tr>
-                  <th className="px-4 py-3">Campaign / Meta ID</th>
-                  <th className="px-4 py-3">Objective &amp; Targeting</th>
-                  <th className="px-4 py-3">Target Budget &amp; Schedule</th>
-                  <th className="px-4 py-3">Total Spend</th>
-                  <th className="px-4 py-3">Delivery Status</th>
-                  <th className="px-4 py-3">Reach &amp; Impressions</th>
-                  <th className="px-4 py-3">Results (Clicks/Leads)</th>
-                  <th className="px-4 py-3">Cost Per Result</th>
-                  <th className="px-4 py-3">Invoice / Sync</th>
+                  <th className="px-4 py-3">{bi('Campaign / Meta ID', 'ক্যাম্পেইন / মেটা আইডি')}</th>
+                  <th className="px-4 py-3">{bi('Objective & Targeting', 'লক্ষ্য ও টার্গেটিং')}</th>
+                  <th className="px-4 py-3">{bi('Target Budget & Schedule', 'বাজেট ও সময়সূচি')}</th>
+                  <th className="px-4 py-3">{bi('Total Spend', 'মোট খরচ')}</th>
+                  <th className="px-4 py-3">{bi('Delivery Status', 'স্ট্যাটাস')}</th>
+                  <th className="px-4 py-3">{bi('Reach & Impressions', 'রিচ ও ইম্প্রেশন')}</th>
+                  <th className="px-4 py-3">{bi('Results (Clicks/Leads)', 'ফলাফল (ক্লিক/লিড)')}</th>
+                  <th className="px-4 py-3">{bi('Cost Per Result', 'প্রতি ফলাফল খরচ')}</th>
+                  <th className="px-4 py-3">{bi('Invoice / Sync', 'ইনভয়েস / সিঙ্ক')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
@@ -1770,7 +1833,7 @@ export default function DashboardPage() {
           <div className="flex items-center gap-2">
             <MessageSquare className="h-5 w-5 text-blue-400" />
             <h2 className="text-lg font-bold text-white">
-              Direct Chat with AM Boost Service Admin
+              {bi('Direct Chat with AM Boost Service Admin', 'অ্যাডমিনের সাথে সরাসরি লাইভ চ্যাট')}
             </h2>
           </div>
           <button
@@ -1818,7 +1881,7 @@ export default function DashboardPage() {
             type="text"
             value={chatText}
             onChange={(e) => setChatText(e.target.value)}
-            placeholder="Message AM Boost Service Admin..."
+            placeholder={bi('Message AM Boost Service Admin...', 'অ্যাডমিনকে মেসেজ লিখুন...')}
             className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
           />
           <button
@@ -1827,7 +1890,7 @@ export default function DashboardPage() {
             className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
           >
             {sendingChat ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            <span>Send</span>
+            <span>{bi('Send', 'পাঠান')}</span>
           </button>
         </form>
       </section>
