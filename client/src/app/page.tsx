@@ -21,7 +21,7 @@ import { DynamicComboShowcase } from '@/components/DynamicComboShowcase';
 
 const SERVICES = [
   {
-    name: 'Facebook Post & Ad Boost',
+    name: 'Facebook Ads Campaign & Boost',
     tag: 'Flagship Service',
     desc: 'Targeted Facebook post, video, job offer, inbox message, and lead generation ads with full country, age, gender, and niche controls.',
     icon: Megaphone,
