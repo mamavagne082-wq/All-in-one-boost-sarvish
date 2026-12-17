@@ -5,6 +5,7 @@ export type NotificationTargetRole = 'all' | 'user' | 'admin';
 
 export interface INotification extends Document {
   targetUserId?: mongoose.Types.ObjectId | null;
+  relatedUserId?: mongoose.Types.ObjectId | null;
   targetRole: NotificationTargetRole;
   title: string;
   message: string;
@@ -20,6 +21,11 @@ const NotificationSchema = new Schema<INotification>(
       ref: 'User',
       default: null,
       index: true,
+    },
+    relatedUserId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
     targetRole: {
       type: String,

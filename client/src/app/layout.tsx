@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { AppPreferencesProvider } from '@/components/AppPreferencesProvider';
-import { Navbar } from '@/components/Navbar';
+import { AppShell } from '@/components/AppShell';
 import { LegalDisclaimer } from '@/components/LegalDisclaimer';
 import { FloatingContact } from '@/components/FloatingContact';
 
@@ -53,10 +53,8 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-slate-950 text-slate-100">
         <AppPreferencesProvider>
-          <Navbar />
-          <main className="flex-1">{children}</main>
+          <AppShell footer={<LegalDisclaimer />}>{children}</AppShell>
           <FloatingContact />
-          <LegalDisclaimer />
         </AppPreferencesProvider>
       </body>
     </html>

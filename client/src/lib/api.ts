@@ -6,6 +6,7 @@ export type Platform =
   | 'TikTok Boost'
   | 'FB Followers'
   | 'Group Promotion'
+  | 'Animation Video'
   | 'Combo Packages';
 
 export type CampaignObjective =
@@ -13,7 +14,20 @@ export type CampaignObjective =
   | 'Post Engagement'
   | 'Reach/Impressions'
   | 'Video Views'
-  | 'Lead/Job Offer Promotion';
+  | 'Lead/Job Offer Promotion'
+  | 'Follower & Engagement Growth'
+  | 'Animation Video Production';
+
+export type EngagementType = 'Followers' | 'Likes/Reactions' | 'Video Views';
+
+export interface AnimationSpec {
+  videoStyle: string;
+  videoCategory: string;
+  durationMinutes: number;
+  scriptNotes: string;
+  deliverableUrl: string;
+  deliveredAt?: string;
+}
 
 export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket' | 'Binance Pay' | 'Wallet';
 
@@ -47,6 +61,8 @@ export interface AuthUser {
   resellerDiscountPercent?: number;
   isBanned?: boolean;
   walletBalanceBDT?: number;
+  emailVerified?: boolean;
+  twoFactorEnabled?: boolean;
   createdAt?: string;
 }
 
@@ -73,6 +89,14 @@ export interface AgencySettings {
     tiktokBoostPer1kUSD: number;
     fbFollowersPer1kUSD: number;
     groupPromoPerPostUSD: number;
+  };
+  packageRatesBDT?: {
+    fbFollowersPer1kBDT: number;
+    fbLikesPer1kBDT: number;
+    fbVideoViewsPer1kBDT: number;
+    groupPromoPerPostBDT: number;
+    animationBaseBDT: number;
+    animationPerMinBDT: number;
   };
   comboPackages: ComboPackage[];
   agencyFbLink: string;
@@ -103,6 +127,20 @@ export interface AgencySettings {
     telegram: string;
     whatsapp: string;
   };
+  guideVideos?: {
+    facebookBoost: string;
+    youtubeBoost: string;
+    tiktokBoost: string;
+    fbFollowers: string;
+    groupPromo: string;
+    animationVideo: string;
+  };
+  disclaimerNotice?: string;
+  audienceConfig?: {
+    countries: string[];
+    niches: string[];
+  };
+  requireUserLoginOtp?: boolean;
 }
 
 export interface BoostOrder {
@@ -116,6 +154,9 @@ export interface BoostOrder {
   comboPackageId?: string;
   objective: CampaignObjective;
   postUrl: string;
+  quantity?: number;
+  engagementType?: EngagementType;
+  animationSpec?: AnimationSpec;
   targeting: {
     country: string[];
     area: string;
@@ -222,6 +263,7 @@ export interface NotificationItem {
   title: string;
   message: string;
   type: 'promo' | 'rate' | 'order' | 'wallet' | 'system';
+  relatedUserId?: string | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -240,6 +282,14 @@ export const DEFAULT_SETTINGS: AgencySettings = {
     tiktokBoostPer1kUSD: 4,
     fbFollowersPer1kUSD: 7,
     groupPromoPerPostUSD: 4,
+  },
+  packageRatesBDT: {
+    fbFollowersPer1kBDT: 150,
+    fbLikesPer1kBDT: 90,
+    fbVideoViewsPer1kBDT: 70,
+    groupPromoPerPostBDT: 120,
+    animationBaseBDT: 300,
+    animationPerMinBDT: 250,
   },
   comboPackages: [
     {
@@ -296,6 +346,36 @@ export const DEFAULT_SETTINGS: AgencySettings = {
     telegram: 'https://t.me/amboostservice',
     whatsapp: 'https://wa.me/8801700000001',
   },
+  guideVideos: {
+    facebookBoost: '',
+    youtubeBoost: '',
+    tiktokBoost: '',
+    fbFollowers: '',
+    groupPromo: '',
+    animationVideo: '',
+  },
+  disclaimerNotice:
+    'বিজ্ঞপ্তি: AM Boost Service (এএম বুস্ট সার্ভিস) একটি পেইড প্রমোশন ও অ্যাডভার্টাইজিং এজেন্সি। আপনারা এখান থেকে যেকোনো বুস্ট বা প্রমোশন করে নিতে পারবেন, তবে আপনারা যদি কোনো ইল্লিগাল জিনিস বা পোস্ট বুস্ট করেন এবং তার কারণে যদি কোনো আইনি জটিলতা, পুলিশি কেস বা যেকোনো ধরনের সমস্যা হয়—তার জন্য AM Boost Service কর্তৃপক্ষ কোনোভাবেই দায়ী থাকবে না। বুস্ট করা কনটেন্টের সম্পূর্ণ দায়ভার ক্লায়েন্টের।',
+  audienceConfig: {
+    countries: [
+      'Bangladesh',
+      'United Arab Emirates',
+      'Saudi Arabia',
+      'Malaysia',
+      'United Kingdom',
+      'United States',
+      'India',
+    ],
+    niches: [
+      'Job Seekers',
+      'Online Shoppers',
+      'Students',
+      'Business Owners',
+      'Freelancers',
+      'Real Estate & Property',
+    ],
+  },
+  requireUserLoginOtp: true,
 };
 
 // Formula: Total BDT = ((Base USD * USD Rate) + Agency Fee) * (1 + VAT%) - Reseller - Promo
@@ -328,6 +408,32 @@ export function calculateDynamicBDT(
     feeBDT,
     vatBDT,
     subtotalWithVat,
+    resellerDiscountBDT,
+    discountBDT,
+    totalBDT,
+  };
+}
+
+export function calculateFixedPackageBDT(
+  fixedBaseBDT: number,
+  discountPercent = 0,
+  resellerDiscountPercent = 0
+) {
+  const baseBDT = Math.max(1, Math.round(fixedBaseBDT));
+  const resellerDiscountBDT =
+    resellerDiscountPercent > 0
+      ? Math.round(baseBDT * (resellerDiscountPercent / 100))
+      : 0;
+  const afterReseller = Math.max(1, baseBDT - resellerDiscountBDT);
+  const discountBDT =
+    discountPercent > 0 ? Math.round(afterReseller * (discountPercent / 100)) : 0;
+  const totalBDT = Math.max(1, afterReseller - discountBDT);
+
+  return {
+    baseBDT,
+    feeBDT: 0,
+    vatBDT: 0,
+    subtotalWithVat: baseBDT,
     resellerDiscountBDT,
     discountBDT,
     totalBDT,
@@ -389,14 +495,54 @@ async function handleJson<T>(res: Response): Promise<T> {
   return data as T;
 }
 
-// Auth
-export async function signupUser(payload: {
+// Auth & Gmail 2-Step OTP
+export interface OtpChallengeResponse {
+  success: boolean;
+  requiresOtp?: boolean;
+  otpSessionId: string;
+  maskedEmail: string;
+  expiresInSeconds: number;
+  deliveryMode: 'gmail';
+}
+
+export interface AuthSessionResponse {
+  success: boolean;
+  token: string;
+  user: AuthUser;
+}
+
+export type LoginResponse =
+  | ({ requiresOtp: true } & OtpChallengeResponse)
+  | ({ requiresOtp?: false } & AuthSessionResponse);
+
+export async function requestSignupOtp(payload: {
   name: string;
   phone: string;
   email: string;
   password: string;
-}): Promise<{ success: boolean; token: string; user: AuthUser }> {
-  const res = await fetch(`${API_BASE_URL}/api/auth/signup`, {
+}): Promise<OtpChallengeResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/signup/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function resendSignupOtp(otpSessionId: string): Promise<OtpChallengeResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/signup/resend-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ otpSessionId }),
+  });
+  return handleJson(res);
+}
+
+export async function verifySignupOtp(payload: {
+  otpSessionId: string;
+  otp: string;
+}): Promise<AuthSessionResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/signup/verify-otp`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -407,11 +553,52 @@ export async function signupUser(payload: {
 export async function loginUser(payload: {
   identifier: string;
   password: string;
-}): Promise<{ success: boolean; token: string; user: AuthUser }> {
+}): Promise<LoginResponse> {
   const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function resendLoginOtp(otpSessionId: string): Promise<OtpChallengeResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login/resend-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ otpSessionId }),
+  });
+  return handleJson(res);
+}
+
+export async function verifyLoginOtp(payload: {
+  otpSessionId: string;
+  otp: string;
+}): Promise<AuthSessionResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login/verify-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchOtpStatus(): Promise<{
+  success: boolean;
+  gmailConfigured: boolean;
+  expiryMinutes: number;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/otp-status`, { cache: 'no-store' });
+  return handleJson(res);
+}
+
+export async function updateTwoFactorPreference(
+  enabled: boolean
+): Promise<{ success: boolean; user: AuthUser }> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/two-factor`, {
+    method: 'PATCH',
+    headers: authHeaders(),
+    body: JSON.stringify({ enabled }),
   });
   return handleJson(res);
 }
@@ -522,6 +709,14 @@ export async function createOrder(payload: {
   comboPackageId?: string;
   objective: CampaignObjective;
   postUrl: string;
+  quantity?: number;
+  engagementType?: EngagementType;
+  animationSpec?: {
+    videoStyle: string;
+    videoCategory: string;
+    durationMinutes: number;
+    scriptNotes: string;
+  };
   targeting: {
     country: string[];
     area: string;
@@ -587,6 +782,7 @@ export async function updateAdminOrder(
     pageAccessGranted?: boolean;
     metaCampaignId?: string;
     metaAdSetId?: string;
+    animationDeliverableUrl?: string;
     metrics?: { reach: number; impressions: number; clicks: number; spendUSD?: number };
   }
 ): Promise<{ success: boolean; order: BoostOrder }> {
@@ -599,6 +795,26 @@ export async function updateAdminOrder(
     }
   );
   return handleJson(res);
+}
+
+export async function uploadAnimationVideo(
+  idOrOrderId: string,
+  fileName: string,
+  base64Data: string
+): Promise<{ success: boolean; order: BoostOrder; deliverableUrl: string }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/admin/orders/${encodeURIComponent(idOrOrderId)}/upload-video`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ fileName, base64Data }),
+    }
+  );
+  return handleJson(res);
+}
+
+export function getAnimationDownloadUrl(orderId: string): string {
+  return `${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/download-video`;
 }
 
 export async function syncMyMetaInsights(orderId?: string): Promise<{
@@ -651,6 +867,62 @@ export async function toggleBanUser(
       method: 'PUT',
       headers: authHeaders(),
       body: JSON.stringify({ isBanned }),
+    }
+  );
+  return handleJson(res);
+}
+
+export async function createAdminUser(payload: {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  walletBalanceBDT?: number;
+  twoFactorEnabled?: boolean;
+}): Promise<{ success: boolean; user: AdminUserRow }> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/users`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function adjustAdminUserWallet(
+  userId: string,
+  payload: {
+    action: 'add' | 'deduct';
+    amountBDT: number;
+    note?: string;
+    paymentMethod?: string;
+  }
+): Promise<{ success: boolean; user: AuthUser; transaction: WalletTransactionItem }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}/wallet`,
+    {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    }
+  );
+  return handleJson(res);
+}
+
+export async function manageAdminUser(
+  userId: string,
+  payload: {
+    name?: string;
+    phone?: string;
+    twoFactorEnabled?: boolean;
+    emailVerified?: boolean;
+  }
+): Promise<{ success: boolean; user: AuthUser }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}/manage`,
+    {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
     }
   );
   return handleJson(res);

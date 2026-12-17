@@ -1,35 +1,39 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { DEFAULT_SETTINGS, fetchSettings } from '@/lib/api';
 import { BrandLogo } from './BrandLogo';
 import { usePreferences } from './AppPreferencesProvider';
 
 export function DisclaimerBanner({ className = '' }: { className?: string }) {
-  const { lang } = usePreferences();
+  const [noticeText, setNoticeText] = useState(DEFAULT_SETTINGS.disclaimerNotice || '');
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadNotice = () => {
+      fetchSettings()
+        .then((res) => {
+          if (!cancelled && res.settings?.disclaimerNotice) {
+            setNoticeText(res.settings.disclaimerNotice);
+          }
+        })
+        .catch(() => {});
+    };
+    loadNotice();
+    window.addEventListener('am-settings-updated', loadNotice);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('am-settings-updated', loadNotice);
+    };
+  }, []);
 
   return (
     <div
       className={`flex items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100 sm:text-sm ${className}`}
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-      <div className="space-y-1.5">
-        {lang === 'bn' ? (
-          <p>
-            <strong>বিজ্ঞপ্তি (Notice):</strong> AM Boost Service (এএম বুস্ট সার্ভিস) শুধুমাত্র একটি
-            পেইড অ্যাডভারটাইজিং এবং প্রমোশন এজেন্সি হিসেবে কাজ করে। ক্লায়েন্টরা তাদের সাবমিট করা
-            কনটেন্ট, চাকরির বিজ্ঞপ্তি (Job Offer) বা যেকোনো প্রমোশনের জন্য শতভাগ (১০০%) দায়ী থাকবেন।
-            বুস্ট করা কনটেন্টের কারণে সৃষ্ট কোনো আইনি জটিলতা, অ্যাকাউন্ট রেস্ট্রিকশন বা প্ল্যাটফর্ম নীতিমালা
-            ভঙ্গের জন্য AM Boost Service কর্তৃপক্ষ কোনোভাবেই দায়ী থাকবে না।
-          </p>
-        ) : (
-          <p>
-            <strong>Notice:</strong> AM Boost Service (এএম বুস্ট সার্ভিস) operates strictly as a
-            paid advertising and promotion agency. Clients are 100% responsible for the content, job
-            offers, or promotions they submit. AM Boost Service holds zero liability for any legal
-            issues, account restrictions, or platform policy violations resulting from boosted content.
-          </p>
-        )}
-      </div>
+      <p className="font-medium">{noticeText}</p>
     </div>
   );
 }
@@ -44,8 +48,8 @@ export function LegalDisclaimer() {
           <BrandLogo />
           <div className="text-xs text-slate-400">
             {bi(
-              'Facebook Boost · YouTube Boost · TikTok Boost · FB Followers · Group Promotion',
-              'ফেসবুক বুস্ট · ইউটিউব বুস্ট · টিকটক বুস্ট · ফেসবুক ফলোয়ার · গ্রুপ প্রমোশন'
+              'Facebook Boost · YouTube Boost · TikTok Boost · FB Followers · Animation Reels',
+              'ফেসবুক বুস্ট · ইউটিউব বুস্ট · টিকটক বুস্ট · ফেসবুক ফলোয়ার · অ্যানিমেশন রিলস'
             )}
           </div>
         </div>

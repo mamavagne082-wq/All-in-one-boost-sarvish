@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -10,8 +11,10 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  Clapperboard,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
   Globe,
   Hash,
@@ -46,6 +49,7 @@ import {
   CampaignObjective,
   ChatMessage,
   DEFAULT_SETTINGS,
+  EngagementType,
   OrderStatus,
   PaymentMethod,
   Platform,
@@ -53,28 +57,68 @@ import {
   TargetGender,
   WalletTransactionItem,
   calculateDynamicBDT,
+  calculateFixedPackageBDT,
   createOrder,
   fetchCurrentUser,
   fetchSettings,
   fetchUserMessages,
   fetchUserOrders,
   fetchWalletTransactions,
+  getAnimationDownloadUrl,
   getStoredToken,
   sendSupportMessage,
   submitWalletDeposit,
   syncMyMetaInsights,
   updateOrderSchedule,
+  updateTwoFactorPreference,
   validatePromoCode,
   verifyOrderPayment,
 } from '@/lib/api';
 
-const PLATFORMS: { id: Platform; label: string; sub: string }[] = [
-  { id: 'Facebook Boost', label: 'Facebook Boost', sub: 'Primary Ads & Posts' },
-  { id: 'YouTube Boost', label: 'YouTube Boost', sub: 'Videos & Shorts' },
-  { id: 'TikTok Boost', label: 'TikTok Boost', sub: 'Spark & Viral Ads' },
-  { id: 'FB Followers', label: 'FB Followers', sub: 'Page / Profile Growth' },
-  { id: 'Group Promotion', label: 'Group Promotion', sub: 'Paid Group Reach' },
-  { id: 'Combo Packages', label: 'Combo Packages', sub: 'Multi-Service Bundles' },
+const PLATFORMS: { id: Platform; slug: string; label: string; labelBn: string; sub: string }[] = [
+  { id: 'Facebook Boost', slug: 'facebook-boost', label: 'Facebook Ads Campaign & Boost', labelBn: 'ফেসবুক অ্যাডস ও বুস্ট', sub: 'Primary Ads & Posts' },
+  { id: 'YouTube Boost', slug: 'youtube-boost', label: 'YouTube Boost', labelBn: 'ইউটিউব বুস্ট', sub: 'Videos & Shorts' },
+  { id: 'TikTok Boost', slug: 'tiktok-boost', label: 'TikTok Boost', labelBn: 'টিকটক বুস্ট', sub: 'Spark & Viral Ads' },
+  { id: 'FB Followers', slug: 'fb-followers', label: 'Followers / Likes / Views', labelBn: 'ফলোয়ার / লাইক / ভিউজ', sub: '1K – 20K+ Packages' },
+  { id: 'Group Promotion', slug: 'group-promo', label: 'Group Promotion', labelBn: 'গ্রুপ প্রমোশন', sub: 'Paid Group Reach' },
+  { id: 'Animation Video', slug: 'animation-video', label: 'Animation & Reels Video', labelBn: 'অ্যানিমেশন ও রিলস ভিডিও', sub: 'Custom Video Making' },
+  { id: 'Combo Packages', slug: 'combo', label: 'Combo Packages', labelBn: 'কম্বো প্যাকেজ', sub: 'Multi-Service Bundles' },
+];
+
+const SLUG_TO_PLATFORM: Record<string, Platform> = {
+  'facebook-boost': 'Facebook Boost',
+  'youtube-boost': 'YouTube Boost',
+  'tiktok-boost': 'TikTok Boost',
+  'fb-followers': 'FB Followers',
+  'group-promo': 'Group Promotion',
+  'animation-video': 'Animation Video',
+  combo: 'Combo Packages',
+};
+
+const FOLLOWER_PRESETS = [
+  { label: '1K', value: 1000 },
+  { label: '2K', value: 2000 },
+  { label: '3K', value: 3000 },
+  { label: '4K', value: 4000 },
+  { label: '5K', value: 5000 },
+  { label: '10K', value: 10000 },
+  { label: '20K', value: 20000 },
+];
+
+const VIDEO_STYLES = [
+  '2D Cartoon Animation',
+  'Motion Graphics Reel',
+  'Product Commercial Animation',
+  'Whiteboard Explainer',
+  'Job / Agency Promo Video',
+];
+
+const VIDEO_CATEGORIES = [
+  'Facebook Reels',
+  'E-Commerce Product Ad',
+  'Job Offer / Recruitment Ad',
+  'YouTube Shorts / Intro',
+  'TikTok Viral Video',
 ];
 
 const OBJECTIVES: CampaignObjective[] = [
@@ -113,8 +157,10 @@ const STATUS_STYLE: Record<OrderStatus, string> = {
   'Flagged for Review': 'border-orange-500/40 bg-orange-500/10 text-orange-300',
 };
 
-export default function DashboardPage() {
+function DashboardContent() {
   const { bi } = usePreferences();
+  const searchParams = useSearchParams();
+  const serviceParam = searchParams.get('service');
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
@@ -144,6 +190,21 @@ export default function DashboardPage() {
   const [objective, setObjective] = useState<CampaignObjective>('Messages (Inbox/WhatsApp)');
   const [postUrl, setPostUrl] = useState('');
 
+  // Focused Follower/Likes/Views & Group Promo & Animation states
+  const [engagementType, setEngagementType] = useState<EngagementType>('Followers');
+  const [followerQuantity, setFollowerQuantity] = useState<string>('1000');
+  const [groupPostCount, setGroupPostCount] = useState<string>('5');
+  const [videoStyle, setVideoStyle] = useState<string>('2D Cartoon Animation');
+  const [videoCategory, setVideoCategory] = useState<string>('Facebook Reels');
+  const [videoDurationMin, setVideoDurationMin] = useState<string>('1');
+  const [scriptNotes, setScriptNotes] = useState<string>('');
+  const [lastSyncedServiceParam, setLastSyncedServiceParam] = useState<string | null>(null);
+
+  if (serviceParam && SLUG_TO_PLATFORM[serviceParam] && serviceParam !== lastSyncedServiceParam) {
+    setLastSyncedServiceParam(serviceParam);
+    setPlatform(SLUG_TO_PLATFORM[serviceParam]);
+  }
+
   // Targeting state
   const [selectedCountries, setSelectedCountries] = useState<string[]>(['Bangladesh']);
   const [customCountry, setCustomCountry] = useState('');
@@ -163,6 +224,7 @@ export default function DashboardPage() {
   const [clientTag, setClientTag] = useState('');
   const [attachedAdCopy, setAttachedAdCopy] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bKash');
+  const hasPickedPaymentRef = useRef(false);
   const [senderNumber, setSenderNumber] = useState('');
   const [trxId, setTrxId] = useState('');
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
@@ -185,6 +247,9 @@ export default function DashboardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [orderSummaryFilter, setOrderSummaryFilter] = useState<
+    'All' | 'Processing' | 'Active' | 'Completed'
+  >('All');
 
   // Chat state
   const [chatText, setChatText] = useState('');
@@ -209,6 +274,9 @@ export default function DashboardPage() {
     setMessages(msgRes.messages);
     setWalletBalanceBDT(walletRes.walletBalanceBDT);
     setWalletTxs(walletRes.transactions);
+    if (!hasPickedPaymentRef.current && walletRes.walletBalanceBDT > 0) {
+      setPaymentMethod('Wallet');
+    }
 
     if (ordersRes.orders.some((o) => Boolean(o.metaCampaignId || o.metaAdSetId))) {
       syncMyMetaInsights()
@@ -246,14 +314,23 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!user || !autoSyncEnabled) return;
     const timer = window.setInterval(() => {
-      if (orders.some((o) => Boolean(o.metaCampaignId || o.metaAdSetId))) {
-        void handleSyncMeta();
-      } else {
-        void fetchUserOrders()
-          .then((res) => setOrders(res.orders))
-          .catch(() => {});
-      }
-    }, 30000);
+      void Promise.all([
+        fetchSettings()
+          .then((res) => setSettings(res.settings))
+          .catch(() => {}),
+        fetchWalletTransactions()
+          .then((res) => {
+            setWalletBalanceBDT(res.walletBalanceBDT);
+            setWalletTxs(res.transactions);
+          })
+          .catch(() => {}),
+        orders.some((o) => Boolean(o.metaCampaignId || o.metaAdSetId))
+          ? handleSyncMeta()
+          : fetchUserOrders()
+              .then((res) => setOrders(res.orders))
+              .catch(() => {}),
+      ]);
+    }, 15000);
 
     return () => {
       window.clearInterval(timer);
@@ -322,6 +399,60 @@ export default function DashboardPage() {
 
   const budgetCalc = useMemo(() => {
     const usdRate = settings.usdRate || 130;
+    const rates = settings.packageRatesBDT || DEFAULT_SETTINGS.packageRatesBDT!;
+    const promoPct = appliedPromo?.discountPercent || 0;
+
+    if (platform === 'FB Followers') {
+      const qty = Math.max(100, Math.floor(Number(followerQuantity) || 1000));
+      const per1k =
+        engagementType === 'Likes/Reactions'
+          ? rates.fbLikesPer1kBDT
+          : engagementType === 'Video Views'
+            ? rates.fbVideoViewsPer1kBDT
+            : rates.fbFollowersPer1kBDT;
+      const fixedBase = Math.max(10, Math.round((qty / 1000) * per1k));
+      const calc = calculateFixedPackageBDT(fixedBase, promoPct, resellerPct);
+      return {
+        budgetUSD: Math.max(1, Math.round((fixedBase / usdRate) * 100) / 100),
+        ...calc,
+        usdRate,
+        resellerPct,
+        isFixedBDT: true,
+        rateLabel: `৳${per1k}/1K ${engagementType}`,
+      };
+    }
+
+    if (platform === 'Group Promotion') {
+      const posts = Math.max(1, Math.floor(Number(groupPostCount) || 1));
+      const fixedBase = Math.max(10, Math.round(posts * rates.groupPromoPerPostBDT));
+      const calc = calculateFixedPackageBDT(fixedBase, promoPct, resellerPct);
+      return {
+        budgetUSD: Math.max(1, Math.round((fixedBase / usdRate) * 100) / 100),
+        ...calc,
+        usdRate,
+        resellerPct,
+        isFixedBDT: true,
+        rateLabel: `৳${rates.groupPromoPerPostBDT}/Post`,
+      };
+    }
+
+    if (platform === 'Animation Video') {
+      const durMin = Math.max(0.5, Number(videoDurationMin) || 1);
+      const fixedBase = Math.max(
+        50,
+        Math.round(rates.animationBaseBDT + durMin * rates.animationPerMinBDT)
+      );
+      const calc = calculateFixedPackageBDT(fixedBase, promoPct, resellerPct);
+      return {
+        budgetUSD: Math.max(1, Math.round((fixedBase / usdRate) * 100) / 100),
+        ...calc,
+        usdRate,
+        resellerPct,
+        isFixedBDT: true,
+        rateLabel: `৳${rates.animationBaseBDT} + ৳${rates.animationPerMinBDT}/min`,
+      };
+    }
+
     const raw = Number(budgetInput) || 0;
     const effectiveBudgetUSD =
       platform === 'Combo Packages' && selectedCombo
@@ -330,20 +461,29 @@ export default function DashboardPage() {
           ? Math.max(0, raw)
           : Math.max(0, Math.round((raw / usdRate) * 100) / 100);
 
-    const calc = calculateDynamicBDT(
-      effectiveBudgetUSD,
-      settings,
-      appliedPromo?.discountPercent || 0,
-      resellerPct
-    );
+    const calc = calculateDynamicBDT(effectiveBudgetUSD, settings, promoPct, resellerPct);
 
     return {
       budgetUSD: effectiveBudgetUSD,
       ...calc,
       usdRate,
       resellerPct,
+      isFixedBDT: false,
+      rateLabel: '',
     };
-  }, [budgetInput, budgetCurrency, settings, appliedPromo, platform, selectedCombo, resellerPct]);
+  }, [
+    budgetInput,
+    budgetCurrency,
+    settings,
+    appliedPromo,
+    platform,
+    selectedCombo,
+    resellerPct,
+    followerQuantity,
+    engagementType,
+    groupPostCount,
+    videoDurationMin,
+  ]);
 
   function toggleCountry(country: string) {
     setSelectedCountries((prev) =>
@@ -469,11 +609,25 @@ export default function DashboardPage() {
     setFormError(null);
     setFormSuccess(null);
 
-    if (!postUrl.trim()) {
-      setFormError('Paste the Facebook, YouTube, TikTok, or Page URL to boost.');
+    if (platform !== 'Animation Video' && !postUrl.trim()) {
+      setFormError(
+        bi(
+          'Paste the Facebook, YouTube, TikTok, Profile, or Page URL.',
+          'ফেসবুক, ইউটিউব, টিকটক, প্রোফাইল বা পেজের লিংক পেস্ট করুন।'
+        )
+      );
       return;
     }
-    if (budgetCalc.budgetUSD < 1) {
+    if (platform === 'Animation Video' && !scriptNotes.trim()) {
+      setFormError(
+        bi(
+          'Describe what animation or Reels video you want us to create.',
+          'কেমন অ্যানিমেশন বা রিলস ভিডিও বানাতে চান তার সংক্ষিপ্ত বিবরণ লিখুন।'
+        )
+      );
+      return;
+    }
+    if (budgetCalc.budgetUSD < 1 && !budgetCalc.isFixedBDT) {
       setFormError('Minimum campaign budget is $1 USD.');
       return;
     }
@@ -502,15 +656,50 @@ export default function DashboardPage() {
 
     setSubmitting(true);
     try {
+      const effectiveObjective: CampaignObjective =
+        platform === 'FB Followers'
+          ? 'Follower & Engagement Growth'
+          : platform === 'Animation Video'
+            ? 'Animation Video Production'
+            : objective;
+
+      const resolvedQty =
+        platform === 'FB Followers'
+          ? Math.max(100, Math.floor(Number(followerQuantity) || 1000))
+          : platform === 'Group Promotion'
+            ? Math.max(1, Math.floor(Number(groupPostCount) || 1))
+            : undefined;
+
       const res = await createOrder({
         platform,
         serviceType:
-          platform === 'Combo Packages' && selectedCombo ? selectedCombo.name : serviceType,
+          platform === 'Combo Packages' && selectedCombo
+            ? selectedCombo.name
+            : platform === 'FB Followers'
+              ? `${(resolvedQty || 1000).toLocaleString()} ${engagementType}`
+              : platform === 'Group Promotion'
+                ? `${resolvedQty || 1} Group Post(s)`
+                : platform === 'Animation Video'
+                  ? `${videoStyle} (${videoCategory})`
+                  : serviceType,
         ...(platform === 'Combo Packages' && selectedCombo
           ? { comboPackageId: selectedCombo.id }
           : {}),
-        objective,
-        postUrl: postUrl.trim(),
+        ...(resolvedQty ? { quantity: resolvedQty } : {}),
+        ...(platform === 'FB Followers' ? { engagementType } : {}),
+        ...(platform === 'Animation Video'
+          ? {
+              animationSpec: {
+                videoStyle,
+                videoCategory,
+                durationMinutes: Number(videoDurationMin) || 1,
+                scriptNotes: scriptNotes.trim(),
+              },
+            }
+          : {}),
+        objective: effectiveObjective,
+        postUrl:
+          postUrl.trim() || 'https://am-boost-service.local/animation-order',
         targeting: {
           country: selectedCountries.length > 0 ? selectedCountries : ['Bangladesh'],
           area: area.trim() || 'All Cities',
@@ -551,6 +740,7 @@ export default function DashboardPage() {
           : `Campaign ${res.orderId} submitted! Status: ${res.order.status} (৳${res.order.totalBDT.toLocaleString()}).`
       );
       setPostUrl('');
+      setScriptNotes('');
       setTrxId('');
       setAppliedPromo(null);
       setPromoInput('');
@@ -623,6 +813,34 @@ export default function DashboardPage() {
     );
   }
 
+  if (user.role === 'admin') {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16 text-center">
+        <div className="rounded-2xl border border-indigo-500/40 bg-slate-900/90 p-8 shadow-2xl">
+          <ShieldCheck className="mx-auto h-11 w-11 text-indigo-400" />
+          <h1 className="mt-4 text-2xl font-bold text-white">
+            {bi('AM Boost Admin Session Active', 'অ্যাডমিন অ্যাকাউন্ট লগইন করা আছে')}
+          </h1>
+          <p className="mt-2 text-sm text-slate-300">
+            {bi(
+              'This route is the Client User Panel. Use the separated Admin Control Center to manage users, wallet approvals, exchange rates, payment numbers, and orders.',
+              'এটি শুধুমাত্র ক্লায়েন্ট ইউজার প্যানেল। ইউজার, ওয়ালেট অ্যাপ্রুভাল, ডলার রেট, পেমেন্ট নম্বর ও অর্ডার নিয়ন্ত্রণ করতে অ্যাডমিন কন্ট্রোল সেন্টারে যান।'
+            )}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white hover:bg-indigo-500"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>{bi('Open Admin Control Center', 'অ্যাডমিন কন্ট্রোল সেন্টার খুলুন')}</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const activePaymentAccount =
     paymentMethod === 'bKash'
       ? settings.paymentAccounts.bkash
@@ -672,6 +890,31 @@ export default function DashboardPage() {
               <span>{showTopUp ? bi('Close', 'বন্ধ') : bi('Top Up', 'টাকা যোগ করুন')}</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const next = !(user.twoFactorEnabled !== false);
+              try {
+                const res = await updateTwoFactorPreference(next);
+                setUser(res.user);
+              } catch {
+                // Ignore
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+              user.twoFactorEnabled !== false
+                ? 'border-blue-500/40 bg-blue-500/10 text-blue-300'
+                : 'border-slate-700 bg-slate-950 text-slate-400'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>
+              {user.twoFactorEnabled !== false
+                ? bi('2-Step Gmail OTP: ON', '২-স্টেপ জিমেইল OTP: চালু')
+                : bi('2-Step Gmail OTP: OFF', '২-স্টেপ জিমেইল OTP: বন্ধ')}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -819,126 +1062,279 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {/* 1. Page Access & Visual Tutorial Box */}
-      <section className="rounded-2xl border border-blue-500/35 bg-slate-900/80 p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      {/* Active & Processing Services Summary (Top Visibility) */}
+      <section
+        id="orders"
+        className="scroll-mt-20 space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-300">
-              <BookOpen className="h-3.5 w-3.5" />
-              {bi('Step 1 · Facebook Page Access & Onboarding Tutorial', 'ধাপ ১ · ফেসবুক পেজ এক্সেস ও অনবোর্ডিং টিউটোরিয়াল')}
-            </span>
-            <h2 className="mt-2 text-xl font-bold text-white">
+            <h2 className="text-base font-bold text-white">
               {bi(
-                'Grant Page Advertiser / Admin Access to AM Boost Service',
-                'AM Boost Service-কে পেজের Advertiser / Admin এক্সেস দিন'
+                'Your Ordered Services & Processing Status',
+                'আপনার নেওয়া সার্ভিস ও প্রক্রিয়াধীন অবস্থা'
               )}
             </h2>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="text-xs text-slate-400">
               {bi(
-                'Copy our Agency Profile link below and add it under your Facebook Page → Settings → Page Access before or right after payment.',
-                'নিচের এজেন্সি প্রোফাইল লিংক কপি করে পেমেন্টের আগে বা পরে আপনার ফেসবুক পেজের Settings → Page Access-এ যুক্ত করুন।'
+                'Quick view of your Facebook Boosts, Followers/Likes/Views, Group Promos, and Animation Videos currently processing or active.',
+                'আপনার কোন কোন বুস্ট, ফলোয়ার, লাইক/রিঅ্যাকশন, ভিউজ বা অ্যানিমেশন ভিডিও প্রক্রিয়াধীন বা চালু আছে তা এখানে দেখুন।'
               )}
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2">
-            <Globe className="h-4 w-4 text-blue-400" />
-            <code className="text-xs font-semibold text-blue-200">{settings.agencyFbLink}</code>
-            <button
-              type="button"
-              onClick={handleCopyAgencyLink}
-              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-500"
-            >
-              {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copiedLink ? bi('Copied', 'কপি হয়েছে') : bi('Copy Link', 'লিংক কপি করুন')}</span>
-            </button>
-          </div>
+          <a
+            href="#campaigns-table"
+            className="text-xs font-semibold text-blue-400 hover:underline"
+          >
+            {bi('Full Ads Table & Metrics ↓', 'সম্পূর্ণ টেবিল ও মেট্রিক্স ↓')}
+          </a>
         </div>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            bi(
-              '1. Open your Facebook Page & switch to the Page profile.',
-              '১. আপনার ফেসবুক পেজ খুলুন এবং পেজ প্রোফাইলে সুইচ করুন।'
-            ),
-            bi(
-              '2. Go to Settings & Privacy → Settings → Page Setup / Page Access.',
-              '২. Settings & Privacy → Settings → Page Setup / Page Access-এ যান।'
-            ),
-            bi(
-              '3. Click "Add New" next to People with Facebook or Task Access.',
-              '৩. People with Facebook বা Task Access-এর পাশে "Add New" ক্লিক করুন।'
-            ),
-            bi(
-              '4. Paste the AM Boost Service link above & grant Advertiser / Admin access.',
-              '৪. উপরের AM Boost Service লিংক পেস্ট করে Advertiser / Admin এক্সেস দিন।'
-            ),
-          ].map((step) => (
-            <div
-              key={step}
-              className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs leading-relaxed text-slate-300"
+        <div className="grid gap-2.5 sm:grid-cols-4">
+          {(
+            [
+              {
+                key: 'All',
+                en: 'All Orders',
+                bn: 'মোট অর্ডার',
+                count: orders.length,
+                cls: 'border-slate-700 text-white',
+              },
+              {
+                key: 'Processing',
+                en: 'Pending / Processing',
+                bn: 'প্রক্রিয়াধীন',
+                count: orders.filter(
+                  (o) =>
+                    o.status === 'Pending Verification' ||
+                    o.status === 'Access Approved' ||
+                    o.status === 'Flagged for Review'
+                ).length,
+                cls: 'border-amber-500/40 text-amber-300',
+              },
+              {
+                key: 'Active',
+                en: 'Active / Running',
+                bn: 'চলমান (Active)',
+                count: orders.filter((o) => o.status === 'Active/Running').length,
+                cls: 'border-emerald-500/40 text-emerald-300',
+              },
+              {
+                key: 'Completed',
+                en: 'Completed',
+                bn: 'সম্পন্ন',
+                count: orders.filter((o) => o.status === 'Completed').length,
+                cls: 'border-blue-500/40 text-blue-300',
+              },
+            ] as const
+          ).map((box) => (
+            <button
+              key={box.key}
+              type="button"
+              onClick={() => setOrderSummaryFilter(box.key)}
+              className={`rounded-xl border bg-slate-950/85 p-3 text-left transition ${
+                orderSummaryFilter === box.key
+                  ? 'ring-2 ring-blue-500 ' + box.cls
+                  : box.cls + ' hover:border-slate-600'
+              }`}
             >
-              {step}
-            </div>
+              <span className="block text-[11px] text-slate-400">{bi(box.en, box.bn)}</span>
+              <span className="mt-0.5 block text-xl font-extrabold">{box.count}</span>
+            </button>
           ))}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs font-semibold text-slate-200">
-            <input
-              type="checkbox"
-              checked={pageAccessGranted}
-              onChange={(e) => setPageAccessGranted(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-600 accent-blue-600"
-            />
-            <span>
-              {bi(
-                'I have granted Page Access to the AM Boost Service Profile',
-                'আমি AM Boost Service প্রোফাইলে পেজ এক্সেস দিয়েছি'
-              )}
-            </span>
-          </label>
-
-          <Link href="/faq" className="text-xs font-semibold text-blue-400 hover:underline">
-            {bi(
-              'View Step-by-Step Visual Picture Guide & FAQs →',
-              'ধাপে ধাপে ছবিসহ গাইড ও প্রশ্নোত্তর দেখুন →'
-            )}
-          </Link>
-        </div>
+        {orders.length > 0 && (
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {orders
+              .filter((o) => {
+                if (orderSummaryFilter === 'Processing') {
+                  return (
+                    o.status === 'Pending Verification' ||
+                    o.status === 'Access Approved' ||
+                    o.status === 'Flagged for Review'
+                  );
+                }
+                if (orderSummaryFilter === 'Active') return o.status === 'Active/Running';
+                if (orderSummaryFilter === 'Completed') return o.status === 'Completed';
+                return true;
+              })
+              .slice(0, 6)
+              .map((ord) => (
+                <div
+                  key={ord._id}
+                  className="flex flex-col justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-bold text-white">{ord.orderId}</span>
+                      <p className="font-semibold text-blue-300">
+                        {ord.platform} · {ord.serviceType}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_STYLE[ord.status]}`}
+                    >
+                      {ord.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>
+                      ৳{ord.totalBDT.toLocaleString()} · {ord.paymentMethod}
+                    </span>
+                    {ord.animationSpec?.deliverableUrl ? (
+                      <a
+                        href={getAnimationDownloadUrl(ord.orderId)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-bold text-emerald-400 hover:underline"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>{bi('Download Video', 'ভিডিও ডাউনলোড')}</span>
+                      </a>
+                    ) : (
+                      <a href="#campaigns-table" className="font-semibold text-blue-400 hover:underline">
+                        {bi('Details →', 'বিস্তারিত →')}
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
       </section>
 
-      {/* Live Reach Calculator */}
-      <LiveReachCalculator usdRate={settings.usdRate} />
+      {/* 1. Page Access & Visual Tutorial Box (Only shown for Facebook Ads Campaign & Boost) */}
+      {platform === 'Facebook Boost' && (
+        <section className="rounded-2xl border border-blue-500/35 bg-slate-900/80 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-300">
+                <BookOpen className="h-3.5 w-3.5" />
+                {bi('Step 1 · Facebook Page Access & Onboarding Tutorial', 'ধাপ ১ · ফেসবুক পেজ এক্সেস ও অনবোর্ডিং টিউটোরিয়াল')}
+              </span>
+              <h2 className="mt-2 text-xl font-bold text-white">
+                {bi(
+                  'Grant Page Advertiser / Admin Access to AM Boost Service',
+                  'AM Boost Service-কে পেজের Advertiser / Admin এক্সেস দিন'
+                )}
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                {bi(
+                  'Copy our Agency Profile link below and add it under your Facebook Page → Settings → Page Access before or right after payment.',
+                  'নিচের এজেন্সি প্রোফাইল লিংক কপি করে পেমেন্টের আগে বা পরে আপনার ফেসবুক পেজের Settings → Page Access-এ যুক্ত করুন।'
+                )}
+              </p>
+            </div>
 
-      {/* AI Ad Copy & Hashtag Generator */}
-      <AiAdCopyGenerator
-        defaultPlatform={platform}
-        defaultObjective={objective}
-        onAttachAdCopy={(copyText) => {
-          setAttachedAdCopy(copyText);
-          setFormSuccess('AI Ad Copy attached to your Campaign Builder below!');
-        }}
-      />
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2">
+              <Globe className="h-4 w-4 text-blue-400" />
+              <code className="text-xs font-semibold text-blue-200">{settings.agencyFbLink}</code>
+              <button
+                type="button"
+                onClick={handleCopyAgencyLink}
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-500"
+              >
+                {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedLink ? bi('Copied', 'কপি হয়েছে') : bi('Copy Link', 'লিংক কপি করুন')}</span>
+              </button>
+            </div>
+          </div>
 
-      {/* 2 & 3. Campaign & Audience Targeting + Payment Form */}
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              bi(
+                '1. Open your Facebook Page & switch to the Page profile.',
+                '১. আপনার ফেসবুক পেজ খুলুন এবং পেজ প্রোফাইলে সুইচ করুন।'
+              ),
+              bi(
+                '2. Go to Settings & Privacy → Settings → Page Setup / Page Access.',
+                '২. Settings & Privacy → Settings → Page Setup / Page Access-এ যান।'
+              ),
+              bi(
+                '3. Click "Add New" next to People with Facebook or Task Access.',
+                '৩. People with Facebook বা Task Access-এর পাশে "Add New" ক্লিক করুন।'
+              ),
+              bi(
+                '4. Paste the AM Boost Service link above & grant Advertiser / Admin access.',
+                '৪. উপরের AM Boost Service লিংক পেস্ট করে Advertiser / Admin এক্সেস দিন।'
+              ),
+            ].map((step) => (
+              <div
+                key={step}
+                className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs leading-relaxed text-slate-300"
+              >
+                {step}
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs font-semibold text-slate-200">
+              <input
+                type="checkbox"
+                checked={pageAccessGranted}
+                onChange={(e) => setPageAccessGranted(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-600 accent-blue-600"
+              />
+              <span>
+                {bi(
+                  'I have granted Page Access to the AM Boost Service Profile',
+                  'আমি AM Boost Service প্রোফাইলে পেজ এক্সেস দিয়েছি'
+                )}
+              </span>
+            </label>
+
+            <Link href="/faq" className="text-xs font-semibold text-blue-400 hover:underline">
+              {bi(
+                'View Step-by-Step Visual Picture Guide & FAQs →',
+                'ধাপে ধাপে ছবিসহ গাইড ও প্রশ্নোত্তর দেখুন →'
+              )}
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {/* 2 & 3. Campaign & Service Order Form */}
       <form
         onSubmit={handleOrderSubmit}
         className="space-y-6 rounded-2xl border border-slate-800 bg-slate-900/80 p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
           <div className="flex items-center gap-2">
-            <Target className="h-5 w-5 text-blue-400" />
+            {platform === 'Animation Video' ? (
+              <Clapperboard className="h-5 w-5 text-fuchsia-400" />
+            ) : (
+              <Target className="h-5 w-5 text-blue-400" />
+            )}
             <h2 className="text-xl font-bold text-white">
-              {bi('Create Campaign · Ads Manager Builder', 'নতুন ক্যাম্পেইন তৈরি করুন · Ads Manager')}
+              {platform === 'FB Followers'
+                ? bi('Order Followers, Likes & Video Views', 'ফলোয়ার, লাইক ও ভিডিও ভিউজ অর্ডার করুন')
+                : platform === 'Group Promotion'
+                  ? bi('Order Paid Facebook Group Promotion', 'পেইড ফেসবুক গ্রুপ প্রমোশন অর্ডার')
+                  : platform === 'Animation Video'
+                    ? bi(
+                        'Order Animation & Facebook Reels Video',
+                        'অ্যানিমেশন ও ফেসবুক রিলস ভিডিও তৈরি অর্ডার'
+                      )
+                    : bi('Create Campaign · Ads Manager Builder', 'নতুন ক্যাম্পেইন তৈরি করুন · Ads Manager')}
             </h2>
           </div>
           <span className="text-xs text-slate-400">
-            {bi('Rate:', 'ডলার রেট:')} ৳{budgetCalc.usdRate}/USD · {bi('Fee:', 'ফি:')}{' '}
-            {settings.agencyFeeType === 'flat'
-              ? `৳${settings.flatCommissionBDT}`
-              : `${settings.commissionFee}%`}{' '}
-            · {bi('VAT:', 'ভ্যাট:')} {settings.vatPercent}%
+            {budgetCalc.isFixedBDT ? (
+              <>
+                {bi('Fixed Agency Rate:', 'নির্ধারিত রেট:')}{' '}
+                <strong className="text-emerald-300">{budgetCalc.rateLabel}</strong>
+              </>
+            ) : (
+              <>
+                {bi('Rate:', 'ডলার রেট:')} ৳{budgetCalc.usdRate}/USD · {bi('Fee:', 'ফি:')}{' '}
+                {settings.agencyFeeType === 'flat'
+                  ? `৳${settings.flatCommissionBDT}`
+                  : `${settings.commissionFee}%`}{' '}
+                · {bi('VAT:', 'ভ্যাট:')} {settings.vatPercent}%
+              </>
+            )}
           </span>
         </div>
 
@@ -947,7 +1343,7 @@ export default function DashboardPage() {
           <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-400">
             {bi('Platform & Service', 'প্ল্যাটফর্ম ও সার্ভিস')}
           </span>
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
             {PLATFORMS.map((p) => {
               const active = platform === p.id;
               return (
@@ -961,7 +1357,7 @@ export default function DashboardPage() {
                       : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700'
                   }`}
                 >
-                  <div className="text-sm font-bold">{p.label}</div>
+                  <div className="text-xs font-bold leading-snug">{bi(p.label, p.labelBn)}</div>
                   <div className="mt-0.5 text-[11px] text-slate-400">{p.sub}</div>
                 </button>
               );
@@ -969,51 +1365,362 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Dynamic Combo Packages Selector */}
-        {platform === 'Combo Packages' && (
-          <div className="space-y-3 rounded-xl border border-indigo-500/35 bg-indigo-950/20 p-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-white">
-              <Layers className="h-4 w-4 text-indigo-400" />
-              <span>Select a Dynamic Combo Package</span>
+        {/* FOCUSED SERVICE 1: FOLLOWERS / LIKES / VIEWS */}
+        {platform === 'FB Followers' && (
+          <div className="space-y-4 rounded-xl border border-cyan-500/30 bg-slate-950/85 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">
+                {bi(
+                  'Choose Follower / Reaction / View Package',
+                  'ফলোয়ার, লাইক/রিঅ্যাকশন বা ভিডিও ভিউজ প্যাকেজ সিলেক্ট করুন'
+                )}
+              </h3>
+              <span className="rounded-full bg-cyan-500/15 px-3 py-1 text-xs font-semibold text-cyan-300">
+                {budgetCalc.rateLabel}
+              </span>
             </div>
-            <div className="grid gap-3 md:grid-cols-3">
-              {activeCombos.map((combo) => {
-                const active = selectedCombo?.id === combo.id;
-                const comboPricing = calculateDynamicBDT(
-                  combo.baseUSD,
-                  settings,
-                  appliedPromo?.discountPercent || 0
-                );
-                return (
-                  <button
-                    key={combo.id}
-                    type="button"
-                    onClick={() => setSelectedComboId(combo.id)}
-                    className={`rounded-xl border p-3.5 text-left transition ${
-                      active
-                        ? 'border-indigo-400 bg-indigo-600/20 text-white'
-                        : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-indigo-300">
-                        ${combo.baseUSD} USD · {combo.durationDays}d
-                      </span>
-                      <span className="font-extrabold text-emerald-400">
-                        ৳{comboPricing.totalBDT.toLocaleString()}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-sm font-bold text-white">{combo.name}</p>
-                    <p className="mt-1 text-[11px] text-slate-400">{combo.description}</p>
-                  </button>
-                );
-              })}
+
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              {(
+                [
+                  { id: 'Followers', en: 'FB Page / Profile Followers', bn: 'ফেসবুক পেজ / প্রোফাইল ফলোয়ার' },
+                  { id: 'Likes/Reactions', en: 'Post Likes / Reactions', bn: 'পোস্ট লাইক / রিঅ্যাকশন' },
+                  { id: 'Video Views', en: 'Video / Reels Views', bn: 'ভিডিও / রিলস ভিউজ' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setEngagementType(item.id)}
+                  className={`rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                    engagementType === item.id
+                      ? 'border-cyan-400 bg-cyan-600/20 text-white'
+                      : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  {bi(item.en, item.bn)}
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <span className="mb-2 block text-xs font-medium text-slate-300">
+                {bi('Select Quantity (1K – 20K+) or Enter Custom Amount', 'পরিমাণ সিলেক্ট করুন (১কে – ২০কে+) অথবা নিজে লিখুন')}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {FOLLOWER_PRESETS.map((preset) => {
+                  const selected = Number(followerQuantity) === preset.value;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      onClick={() => setFollowerQuantity(String(preset.value))}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                        selected
+                          ? 'border-blue-500 bg-blue-600 text-white'
+                          : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {preset.label} ({preset.value.toLocaleString()})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi('Exact Quantity (Custom / Unlimited) *', 'সঠিক পরিমাণ (কাস্টম / আনলিমিটেড) *')}
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  step={100}
+                  required
+                  value={followerQuantity}
+                  onChange={(e) => setFollowerQuantity(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-bold text-white outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi(
+                    'Target Facebook Page, Profile, or Post/Video Link *',
+                    'কোন আইডি / পেজ / ভিডিওতে নিবেন তার লিংক পেস্ট করুন *'
+                  )}
+                </label>
+                <div className="relative">
+                  <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                  <input
+                    type="url"
+                    required
+                    value={postUrl}
+                    onChange={(e) => setPostUrl(e.target.value)}
+                    placeholder={bi(
+                      'Paste Facebook profile / page / video link...',
+                      'ফেসবুক প্রোফাইল, পেজ বা ভিডিও লিংক এখানে দিন...'
+                    )}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 pl-9 pr-3 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         )}
 
-        {/* Objective, Sub-service, and URL */}
-        <div className="grid gap-4 lg:grid-cols-3">
+        {/* FOCUSED SERVICE 2: PAID GROUP PROMOTION */}
+        {platform === 'Group Promotion' && (
+          <div className="space-y-4 rounded-xl border border-emerald-500/30 bg-slate-950/85 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">
+                {bi('Paid Facebook Group Promotion Details', 'পেইড ফেসবুক গ্রুপ প্রমোশন তথ্য')}
+              </h3>
+              <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
+                {budgetCalc.rateLabel}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {[1, 3, 5, 10, 20].map((cnt) => (
+                <button
+                  key={cnt}
+                  type="button"
+                  onClick={() => setGroupPostCount(String(cnt))}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                    Number(groupPostCount) === cnt
+                      ? 'border-emerald-500 bg-emerald-600 text-white'
+                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                  }`}
+                >
+                  {cnt} {bi('Groups / Shares', 'টি গ্রুপ শেয়ার')}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi('Number of Groups *', 'কতটি গ্রুপে প্রমোট করবেন *')}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={groupPostCount}
+                  onChange={(e) => setGroupPostCount(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-bold text-white outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi('Target Group Niche / Category', 'গ্রুপ ক্যাটাগরি / নিশ')}
+                </label>
+                <input
+                  type="text"
+                  value={serviceType}
+                  onChange={(e) => setServiceType(e.target.value)}
+                  placeholder="e.g. Buy & Sell / Job Group / Foodies"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi('Post Link to Share *', 'শেয়ার করার পোস্টের লিংক *')}
+                </label>
+                <input
+                  type="url"
+                  required
+                  value={postUrl}
+                  onChange={(e) => setPostUrl(e.target.value)}
+                  placeholder="https://facebook.com/..."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* FOCUSED SERVICE 3: ANIMATION & FACEBOOK REELS VIDEO MAKING */}
+        {platform === 'Animation Video' && (
+          <div className="space-y-4 rounded-xl border border-fuchsia-500/30 bg-slate-950/85 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">
+                {bi(
+                  'Animation & Facebook Reels Video Production',
+                  'কাস্টম অ্যানিমেশন ও ফেসবুক রিলস ভিডিও তৈরি'
+                )}
+              </h3>
+              <span className="rounded-full bg-fuchsia-500/15 px-3 py-1 text-xs font-semibold text-fuchsia-300">
+                {budgetCalc.rateLabel}
+              </span>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi('Video Style (কেমন ভিডিও) *', 'কেমন ভিডিও বানিয়ে নিবেন *')}
+                </label>
+                <select
+                  value={videoStyle}
+                  onChange={(e) => setVideoStyle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
+                >
+                  {VIDEO_STYLES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi('Video Category (কি ধরনের) *', 'কি ধরনের ভিডিও (রিলস/অ্যাড) *')}
+                </label>
+                <select
+                  value={videoCategory}
+                  onChange={(e) => setVideoCategory(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
+                >
+                  {VIDEO_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi('Duration in Minutes (কত মিনিট) *', 'কত মিনিটের ভিডিও *')}
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0.5}
+                    max={30}
+                    step={0.5}
+                    required
+                    value={videoDurationMin}
+                    onChange={(e) => setVideoDurationMin(e.target.value)}
+                    className="w-24 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-fuchsia-500"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {['0.5', '1', '2', '3', '5'].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setVideoDurationMin(m)}
+                        className={`rounded-lg border px-2 py-1 text-xs font-semibold ${
+                          videoDurationMin === m
+                            ? 'border-fuchsia-500 bg-fuchsia-600 text-white'
+                            : 'border-slate-700 bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        {m}m
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi(
+                    'Video Topic / Script / Text Details *',
+                    'ভিডিওর বিষয়বস্তু / স্ক্রিপ্ট / লেখা (বিস্তারিত) *'
+                  )}
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={scriptNotes}
+                  onChange={(e) => setScriptNotes(e.target.value)}
+                  placeholder={bi(
+                    'Describe what text, voiceover, product details, or call-to-action should appear in your animation/Reel...',
+                    'আপনার ভিডিও বা ফেসবুক রিলসে কী কী লেখা, ভয়েসওভার বা পণ্যের বিবরণ থাকবে তা লিখুন...'
+                  )}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  {bi(
+                    'Reference Video / Brand Page URL (Optional)',
+                    'রেফারেন্স ভিডিও বা পেজের লিংক (ঐচ্ছিক)'
+                  )}
+                </label>
+                <input
+                  type="url"
+                  value={postUrl}
+                  onChange={(e) => setPostUrl(e.target.value)}
+                  placeholder="https://facebook.com/your-page (optional)"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500"
+                />
+                <p className="mt-2 text-[11px] text-slate-400">
+                  {bi(
+                    'Once completed, a Download button will appear right inside your Campaigns table so you can post it anywhere!',
+                    'ভিডিও তৈরি হয়ে গেলে নিচের অর্ডার টেবিলে সরাসরি ডাউনলোড বাটন চলে আসবে — সেখান থেকে ডাউনলোড করে যেকোনো জায়গায় পোস্ট করতে পারবেন।'
+                  )}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BOOST & COMBO CAMPAIGN FIELDS (Hidden for Fixed Packages) */}
+        {platform !== 'FB Followers' &&
+          platform !== 'Group Promotion' &&
+          platform !== 'Animation Video' && (
+            <>
+              {/* Dynamic Combo Packages Selector */}
+              {platform === 'Combo Packages' && (
+                <div className="space-y-3 rounded-xl border border-indigo-500/35 bg-indigo-950/20 p-4">
+                  <div className="flex items-center gap-2 text-sm font-bold text-white">
+                    <Layers className="h-4 w-4 text-indigo-400" />
+                    <span>{bi('Select a Dynamic Combo Package', 'কম্বো প্যাকেজ সিলেক্ট করুন')}</span>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    {activeCombos.map((combo) => {
+                      const active = selectedCombo?.id === combo.id;
+                      const comboPricing = calculateDynamicBDT(
+                        combo.baseUSD,
+                        settings,
+                        appliedPromo?.discountPercent || 0
+                      );
+                      return (
+                        <button
+                          key={combo.id}
+                          type="button"
+                          onClick={() => setSelectedComboId(combo.id)}
+                          className={`rounded-xl border p-3.5 text-left transition ${
+                            active
+                              ? 'border-indigo-400 bg-indigo-600/20 text-white'
+                              : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-indigo-300">
+                              ${combo.baseUSD} USD · {combo.durationDays}d
+                            </span>
+                            <span className="font-extrabold text-emerald-400">
+                              ৳{comboPricing.totalBDT.toLocaleString()}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-sm font-bold text-white">{combo.name}</p>
+                          <p className="mt-1 text-[11px] text-slate-400">{combo.description}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Objective, Sub-service, and URL */}
+              <div className="grid gap-4 lg:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
               {bi('Campaign Objective (Facebook Style)', 'ক্যাম্পেইনের লক্ষ্য (ফেসবুক স্টাইল)')}
@@ -1084,7 +1791,10 @@ export default function DashboardPage() {
               {bi('Target Countries (Click to toggle)', 'টার্গেট দেশ (সিলেক্ট করতে ক্লিক করুন)')}
             </span>
             <div className="flex flex-wrap gap-2">
-              {COUNTRY_PRESETS.map((country) => {
+              {(settings.audienceConfig?.countries?.length
+                ? settings.audienceConfig.countries
+                : COUNTRY_PRESETS
+              ).map((country) => {
                 const selected = selectedCountries.includes(country);
                 return (
                   <button
@@ -1190,7 +1900,10 @@ export default function DashboardPage() {
               className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
             />
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {NICHE_SUGGESTIONS.map((kw) => (
+              {(settings.audienceConfig?.niches?.length
+                ? settings.audienceConfig.niches
+                : NICHE_SUGGESTIONS
+              ).map((kw) => (
                 <button
                   key={kw}
                   type="button"
@@ -1427,6 +2140,86 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+            </>
+        )}
+
+        {/* Fixed Package Summary Box (Followers / Group Promo / Animation Video) */}
+        {(platform === 'FB Followers' ||
+          platform === 'Group Promotion' ||
+          platform === 'Animation Video') && (
+          <div className="grid gap-4 rounded-xl border border-slate-800 bg-slate-950/80 p-4 sm:grid-cols-2 sm:p-5">
+            <div className="space-y-3">
+              <label className="block text-xs font-medium text-slate-300">
+                {bi('Client / Project Label (Optional)', 'ক্লায়েন্ট / প্রজেক্ট নোট (ঐচ্ছিক)')}
+              </label>
+              <input
+                type="text"
+                value={clientTag}
+                onChange={(e) => setClientTag(e.target.value)}
+                placeholder="e.g. Page Growth / Reels Batch #1"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+              />
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Tag className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <input
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value)}
+                    placeholder="Promo code (e.g. AMBOOST20)"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 py-1.5 pl-8 pr-2.5 font-mono text-xs uppercase text-white outline-none focus:border-blue-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={promoLoading}
+                  onClick={() => void handleApplyPromo()}
+                  className="rounded-lg border border-blue-500/50 bg-blue-600/20 px-3 py-1.5 text-xs font-semibold text-blue-300 hover:bg-blue-600/30 disabled:opacity-50"
+                >
+                  {promoLoading ? '...' : bi('Apply', 'প্রয়োগ')}
+                </button>
+              </div>
+              {promoFeedback && (
+                <p
+                  className={`text-[11px] ${
+                    appliedPromo ? 'text-emerald-400' : 'text-amber-300'
+                  }`}
+                >
+                  {promoFeedback}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/90 p-4 text-xs">
+              <div className="flex justify-between text-slate-400">
+                <span>{bi('Package Rate', 'প্যাকেজ রেট')}</span>
+                <span className="font-semibold text-white">{budgetCalc.rateLabel}</span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>{bi('Package Subtotal', 'প্যাকেজ মূল্য')}</span>
+                <span>৳{budgetCalc.baseBDT.toLocaleString()}</span>
+              </div>
+              {budgetCalc.resellerDiscountBDT > 0 && (
+                <div className="flex justify-between font-semibold text-indigo-300">
+                  <span>Reseller Discount ({budgetCalc.resellerPct}% OFF)</span>
+                  <span>- ৳{budgetCalc.resellerDiscountBDT.toLocaleString()}</span>
+                </div>
+              )}
+              {budgetCalc.discountBDT > 0 && (
+                <div className="flex justify-between font-semibold text-emerald-400">
+                  <span>
+                    Promo ({appliedPromo?.code} · {appliedPromo?.discountPercent}% OFF)
+                  </span>
+                  <span>- ৳{budgetCalc.discountBDT.toLocaleString()}</span>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-slate-800 pt-2 text-base font-bold text-white">
+                <span>{bi('Total BDT Payable', 'সর্বমোট প্রদেয় টাকা')}</span>
+                <span className="text-emerald-400">৳{budgetCalc.totalBDT.toLocaleString()}</span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Payment & Verification (including 1-Click Wallet Pay) */}
         <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-4 sm:p-5">
@@ -1443,7 +2236,10 @@ export default function DashboardPage() {
                 <button
                   key={method}
                   type="button"
-                  onClick={() => setPaymentMethod(method)}
+                  onClick={() => {
+                    hasPickedPaymentRef.current = true;
+                    setPaymentMethod(method);
+                  }}
                   className={`rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
                     active
                       ? isWallet
@@ -1467,10 +2263,26 @@ export default function DashboardPage() {
           </div>
 
           {paymentMethod === 'Wallet' ? (
-            <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
-              <strong>Instant 1-Click Wallet Checkout:</strong> ৳
-              {budgetCalc.totalBDT.toLocaleString()} will be deducted instantly from your ৳
-              {walletBalanceBDT.toLocaleString()} wallet balance with automatic payment verification.
+            <div className="space-y-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+              <p>
+                <strong>{bi('Instant Auto-Deduct Wallet Checkout:', 'অটোমেটিক ওয়ালেট ব্যালেন্স পেমেন্ট:')}</strong>{' '}
+                ৳{budgetCalc.totalBDT.toLocaleString()} will be automatically deducted from your{' '}
+                <strong>৳{walletBalanceBDT.toLocaleString()}</strong> balance.
+              </p>
+              <p className="text-[11px]">
+                {walletBalanceBDT >= budgetCalc.totalBDT ? (
+                  <span className="text-emerald-300">
+                    {bi('Remaining Balance After Order:', 'অর্ডারের পর অবশিষ্ট ব্যালেন্স:')}{' '}
+                    <strong>৳{(walletBalanceBDT - budgetCalc.totalBDT).toLocaleString()}</strong>
+                  </span>
+                ) : (
+                  <span className="font-semibold text-amber-300">
+                    {bi('Insufficient Wallet Balance — Need', 'ব্যালেন্স কম আছে — আরও প্রয়োজন')}{' '}
+                    ৳{(budgetCalc.totalBDT - walletBalanceBDT).toLocaleString()} (Top up wallet or
+                    choose bKash/Nagad/Rocket/Binance).
+                  </span>
+                )}
+              </p>
             </div>
           ) : (
             <>
@@ -1583,7 +2395,10 @@ export default function DashboardPage() {
       <AdsPerformanceChart orders={orders} />
 
       {/* 4. Facebook Ads Manager Style Campaign Table (Strictly Isolated to Logged-in User) */}
-      <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
+      <section
+        id="campaigns-table"
+        className="scroll-mt-20 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-6 py-4">
           <div>
             <h2 className="text-lg font-bold text-white">
@@ -1667,13 +2482,33 @@ export default function DashboardPage() {
                     </td>
                     <td className="max-w-[220px] px-4 py-3 text-slate-300">
                       <div className="font-semibold text-white">{order.objective}</div>
-                      <div className="mt-0.5 text-[11px]">
-                        {order.targeting.country.join(', ')} · {order.targeting.area}
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        Age {order.targeting.ageMin}-{order.targeting.ageMax} ·{' '}
-                        {order.targeting.gender} · {order.targeting.audienceKeywords}
-                      </div>
+                      {order.platform === 'FB Followers' && order.quantity ? (
+                        <div className="mt-1 text-[11px] font-semibold text-cyan-300">
+                          {order.quantity.toLocaleString()} × {order.engagementType || 'Followers'}
+                        </div>
+                      ) : order.platform === 'Animation Video' && order.animationSpec ? (
+                        <div className="mt-1 space-y-0.5 text-[11px] text-fuchsia-200">
+                          <div>
+                            {order.animationSpec.videoStyle} · {order.animationSpec.videoCategory} (
+                            {order.animationSpec.durationMinutes} min)
+                          </div>
+                          {order.animationSpec.scriptNotes && (
+                            <div className="truncate text-[10px] text-slate-400">
+                              {order.animationSpec.scriptNotes}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <div className="mt-0.5 text-[11px]">
+                            {order.targeting.country.join(', ')} · {order.targeting.area}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Age {order.targeting.ageMin}-{order.targeting.ageMax} ·{' '}
+                            {order.targeting.gender} · {order.targeting.audienceKeywords}
+                          </div>
+                        </>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-bold text-white">
@@ -1763,6 +2598,17 @@ export default function DashboardPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-1.5">
+                        {order.animationSpec?.deliverableUrl && (
+                          <a
+                            href={getAnimationDownloadUrl(order.orderId)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>{bi('Download Video', 'ভিডিও ডাউনলোড')}</span>
+                          </a>
+                        )}
                         <InvoiceGenerator
                           order={order}
                           client={user}
@@ -1841,7 +2687,7 @@ export default function DashboardPage() {
             onClick={() => void loadUserWorkspace(user._id)}
             className="text-xs font-semibold text-blue-400 hover:underline"
           >
-            Refresh Chat
+            {bi('Refresh Chat', 'চ্যাট রিফ্রেশ')}
           </button>
         </div>
 
@@ -1894,6 +2740,37 @@ export default function DashboardPage() {
           </button>
         </form>
       </section>
+
+      {/* Boost Planning Tools (Shown cleanly below for Ad Boost Campaigns) */}
+      {platform !== 'FB Followers' &&
+        platform !== 'Group Promotion' &&
+        platform !== 'Animation Video' && (
+          <div className="space-y-6">
+            <LiveReachCalculator usdRate={settings.usdRate} />
+            <AiAdCopyGenerator
+              defaultPlatform={platform}
+              defaultObjective={objective}
+              onAttachAdCopy={(copyText) => {
+                setAttachedAdCopy(copyText);
+                setFormSuccess('AI Ad Copy attached to your Campaign Builder above!');
+              }}
+            />
+          </div>
+        )}
     </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[60vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-blue-500" />
+        </div>
+      }
+    >
+      <DashboardContent />
+    </Suspense>
   );
 }

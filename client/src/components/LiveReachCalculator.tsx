@@ -32,6 +32,7 @@ const PLATFORM_REACH_PER_USD: Record<Platform, number> = {
   'TikTok Boost': 1600,
   'FB Followers': 240,
   'Group Promotion': 950,
+  'Animation Video': 600,
   'Combo Packages': 1300,
 };
 
@@ -68,6 +69,18 @@ const OBJECTIVE_MODIFIER: Record<
     impressionMultiplier: 1.44,
     resultRate: 0.025,
     resultLabel: 'Est. Leads / Job Applicants',
+  },
+  'Follower & Engagement Growth': {
+    reachFactor: 0.9,
+    impressionMultiplier: 1.3,
+    resultRate: 0.08,
+    resultLabel: 'Est. Followers / Reactions',
+  },
+  'Animation Video Production': {
+    reachFactor: 1.15,
+    impressionMultiplier: 1.5,
+    resultRate: 0.35,
+    resultLabel: 'Est. Reel Plays / Views',
   },
 };
 

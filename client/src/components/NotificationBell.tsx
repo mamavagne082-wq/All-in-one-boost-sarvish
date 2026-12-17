@@ -1,10 +1,12 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, CheckCheck, RefreshCw, Sparkles, Tag, Wallet, Zap } from 'lucide-react';
 import {
   NotificationItem,
   fetchNotifications,
+  getStoredUser,
   markAllNotificationsRead,
 } from '@/lib/api';
 import { usePreferences } from './AppPreferencesProvider';
@@ -18,6 +20,7 @@ const TYPE_STYLE: Record<NotificationItem['type'], string> = {
 };
 
 export function NotificationBell() {
+  const router = useRouter();
   const { bi } = usePreferences();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -126,27 +129,55 @@ export function NotificationBell() {
                 )}
               </p>
             ) : (
-              items.map((n) => (
-                <div
-                  key={n._id}
-                  className={`rounded-xl border p-3 text-xs ${
-                    n.isRead
-                      ? 'border-slate-800 bg-slate-900/50 opacity-75'
-                      : TYPE_STYLE[n.type]
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-bold text-white">
-                      {renderIcon(n.type)}
-                      {n.title}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      {new Date(n.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <p className="mt-1 leading-relaxed text-slate-300">{n.message}</p>
-                </div>
-              ))
+              items.map((n) => {
+                const isAdmin = getStoredUser()?.role === 'admin';
+                const targetUrl = isAdmin
+                  ? n.type === 'wallet'
+                    ? n.relatedUserId
+                      ? `/admin?tab=users&inspectUser=${encodeURIComponent(n.relatedUserId)}`
+                      : '/admin?tab=wallet'
+                    : n.type === 'order'
+                      ? '/admin?tab=orders'
+                      : '/admin'
+                  : n.type === 'wallet' || n.type === 'order'
+                    ? '/dashboard#orders'
+                    : '/dashboard';
+
+                return (
+                  <button
+                    key={n._id}
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      router.push(targetUrl);
+                    }}
+                    className={`block w-full rounded-xl border p-3 text-left text-xs transition hover:border-blue-400 ${
+                      n.isRead
+                        ? 'border-slate-800 bg-slate-900/50 opacity-80'
+                        : TYPE_STYLE[n.type]
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-bold text-white">
+                        {renderIcon(n.type)}
+                        {n.title}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        {new Date(n.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <p className="mt-1 leading-relaxed text-slate-300">{n.message}</p>
+                    {isAdmin && n.type === 'wallet' && (
+                      <span className="mt-1.5 inline-block font-semibold text-cyan-300">
+                        {bi(
+                          'Click to open user profile & approve balance →',
+                          'ইউজারের প্রোফাইল খুলে টাকা অ্যাপ্রুভ করতে ক্লিক করুন →'
+                        )}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
             )}
           </div>
         </div>

@@ -1,12 +1,16 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
   CheckCircle2,
+  Clapperboard,
   Flame,
   Globe,
+  Layers,
   Megaphone,
   MessageCircle,
   Send,
@@ -21,9 +25,11 @@ import {
 import { usePreferences } from '@/components/AppPreferencesProvider';
 import { DisclaimerBanner } from '@/components/LegalDisclaimer';
 import { DynamicComboShowcase } from '@/components/DynamicComboShowcase';
+import { AuthUser, DEFAULT_SETTINGS, fetchSettings, getStoredToken, getStoredUser } from '@/lib/api';
 
 const SERVICES = [
   {
+    slug: 'facebook-boost',
     nameEn: 'Facebook Ads Campaign & Boost',
     nameBn: 'ফেসবুক অ্যাডস ক্যাম্পেইন ও বুস্ট',
     tagEn: 'Flagship Service',
@@ -36,6 +42,7 @@ const SERVICES = [
     highlight: true,
   },
   {
+    slug: 'youtube-boost',
     nameEn: 'YouTube Video Boost',
     nameBn: 'ইউটিউব ভিডিও বুস্ট',
     tagEn: 'Views & Discovery',
@@ -48,6 +55,7 @@ const SERVICES = [
     highlight: false,
   },
   {
+    slug: 'tiktok-boost',
     nameEn: 'TikTok Spark & Video Boost',
     nameBn: 'টিকটক স্পার্ক ও ভিডিও বুস্ট',
     tagEn: 'Viral Reach',
@@ -60,18 +68,20 @@ const SERVICES = [
     highlight: false,
   },
   {
-    nameEn: 'Facebook Page & Profile Followers',
-    nameBn: 'ফেসবুক পেজ ও প্রোফাইল ফলোয়ার',
-    tagEn: 'Audience Growth',
-    tagBn: 'ফলোয়ার গ্রোথ',
+    slug: 'fb-followers',
+    nameEn: 'Facebook Followers, Likes & Views',
+    nameBn: 'ফেসবুক ফলোয়ার, লাইক ও ভিডিও ভিউজ',
+    tagEn: '1K – 20K+ Packs',
+    tagBn: '১K – ২০K+ প্যাকেজ',
     descEn:
-      'Build credible page authority and follower momentum for businesses, creators, and public figures.',
+      'Order exact 1K, 2K, 5K, 10K, 20K or unlimited Facebook Page/Profile followers, post reactions, or video views with instant BDT pricing.',
     descBn:
-      'ব্যবসা, ক্রিয়েটর ও পাবলিক ফিগারদের জন্য বিশ্বস্ত ফেসবুক পেজ বা প্রোফাইল ফলোয়ার তৈরি করুন।',
+      '১K, ২K, ৫K, ১০K, ২০K বা যেকোনো পরিমাণ ফেসবুক পেজ/প্রোফাইল ফলোয়ার, পোস্ট লাইক ও ভিডিও ভিউজ সরাসরি লিংক দিয়ে অর্ডার করুন।',
     icon: Users,
     highlight: false,
   },
   {
+    slug: 'group-promo',
     nameEn: 'Paid Facebook Group Promotions',
     nameBn: 'পেইড ফেসবুক গ্রুপ প্রমোশন',
     tagEn: 'Community Reach',
@@ -83,6 +93,19 @@ const SERVICES = [
     icon: TrendingUp,
     highlight: false,
   },
+  {
+    slug: 'animation-video',
+    nameEn: 'Animation & Facebook Reels Video Making',
+    nameBn: 'অ্যানিমেশন ও ফেসবুক রিলস ভিডিও তৈরি',
+    tagEn: 'Custom Video Studio',
+    tagBn: 'রিলস ও অ্যানিমেশন',
+    descEn:
+      'Order custom 2D animation, motion graphics, or promo Reels videos by style, category, and minute duration—download finished MP4 directly.',
+    descBn:
+      'কেমন ভিডিও, কোন ধরন ও কত মিনিটের অ্যানিমেশন বা ফেসবুক রিলস লাগবে তা সিলেক্ট করে অর্ডার করুন—তৈরি হলে ড্যাশবোর্ড থেকেই ডাউনলোড করতে পারবেন।',
+    icon: Clapperboard,
+    highlight: true,
+  },
 ];
 
 const WORKFLOW_STEPS = [
@@ -90,34 +113,68 @@ const WORKFLOW_STEPS = [
     step: '01',
     titleEn: 'Sign Up & Log In',
     titleBn: 'সাইন আপ ও লগইন',
-    descEn: 'Create your AM Boost Service account with your name, phone number, email, and password.',
-    descBn: 'আপনার নাম, ফোন নম্বর, ইমেইল ও পাসওয়ার্ড দিয়ে প্রথমে একটি অ্যাকাউন্ট তৈরি করুন।',
+    descEn: 'Create your AM Boost Service account with Gmail OTP verification and log in securely.',
+    descBn: 'জিমেইল OTP ভেরিফিকেশনসহ নাম, ফোন ও পাসওয়ার্ড দিয়ে নিরাপদ অ্যাকাউন্ট খুলুন।',
   },
   {
     step: '02',
-    titleEn: 'Grant Page Access',
-    titleBn: 'পেজ এক্সেস প্রদান',
-    descEn: 'Copy the AM Boost Service Facebook profile link and assign Advertiser or Admin access to your page.',
-    descBn: 'আমাদের এজেন্সির ফেসবুক প্রোফাইল লিংক কপি করে আপনার পেজে Advertiser বা Admin এক্সেস দিন।',
+    titleEn: 'Pick Any Service',
+    titleBn: 'পছন্দের সার্ভিস বেছে নিন',
+    descEn: 'Click Facebook Ads Boost, Followers/Views, or Animation Reels Video—clean focused forms per service.',
+    descBn: 'ফেসবুক অ্যাড বুস্ট, ফলোয়ার/ভিউজ বা অ্যানিমেশন ভিডিও—প্রতিটি সার্ভিসের আলাদা সহজ ফর্ম পান।',
   },
   {
     step: '03',
-    titleEn: 'Target Audience & Pay',
-    titleBn: 'অডিয়েন্স টার্গেট ও পেমেন্ট',
-    descEn: 'Set country, city, age range, gender, job/niche keywords, budget (USD/BDT), and submit bKash/Nagad/Rocket/Binance TrxID.',
-    descBn: 'দেশ, শহর, বয়স, জেন্ডার, জব/নিশ কিওয়ার্ড, বাজেট সেট করে বিকাশ/নগদ/রকেট/বাইন্যান্স TrxID দিন।',
+    titleEn: 'Target & Pay via TrxID',
+    titleBn: 'টার্গেট ও পেমেন্ট',
+    descEn: 'Set your link, quantity or audience target, and verify via bKash/Nagad/Rocket/Binance or Wallet.',
+    descBn: 'পোস্টের লিংক, পরিমাণ বা অডিয়েন্স টার্গেট দিয়ে বিকাশ/নগদ/রকেট/বাইন্যান্স TrxID দিন।',
   },
   {
     step: '04',
-    titleEn: 'Track Live Ads Manager',
-    titleBn: 'লাইভ অ্যাডস ম্যানেজার ট্র্যাক',
-    descEn: 'Monitor Reach, Impressions, Clicks, and live approval updates inside your personal Ads Manager dashboard.',
-    descBn: 'আপনার ড্যাশবোর্ডের ভেতর থেকে রিচ, ইম্প্রেশন, ক্লিক এবং লাইভ অ্যাপ্রুভাল স্ট্যাটাস সরাসরি দেখুন।',
+    titleEn: 'Track & Download',
+    titleBn: 'লাইভ ট্র্যাক ও ডাউনলোড',
+    descEn: 'Track live Ads Manager metrics or download finished Animation/Reels videos directly to post.',
+    descBn: 'ড্যাশবোর্ডে লাইভ অ্যাড মেট্রিক্স দেখুন অথবা তৈরি করা অ্যানিমেশন/রিলস ভিডিও ডাউনলোড করুন।',
   },
 ];
 
 export default function HomePage() {
+  const router = useRouter();
   const { bi } = usePreferences();
+  const [loggedUser, setLoggedUser] = useState<AuthUser | null>(null);
+  const [contactLinks, setContactLinks] = useState(DEFAULT_SETTINGS.contactLinks);
+
+  useEffect(() => {
+    const sync = () => {
+      const u = getStoredUser();
+      const t = getStoredToken();
+      setLoggedUser(u && t ? u : null);
+    };
+    const timer = window.setTimeout(sync, 0);
+    window.addEventListener('am-auth-change', sync);
+    window.addEventListener('storage', sync);
+    fetchSettings()
+      .then((res) => {
+        if (res.settings?.contactLinks) setContactLinks(res.settings.contactLinks);
+      })
+      .catch(() => {});
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('am-auth-change', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  function handleServiceClick(slug: string) {
+    const targetPath = `/dashboard?service=${encodeURIComponent(slug)}`;
+    const hasSession = Boolean(getStoredToken() && getStoredUser());
+    if (hasSession) {
+      router.push(targetPath);
+    } else {
+      router.push(`/signup?next=${encodeURIComponent(targetPath)}`);
+    }
+  }
 
   return (
     <div className="relative overflow-hidden">
@@ -144,42 +201,79 @@ export default function HomePage() {
 
           <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
             {bi(
-              'Run any Facebook Boost, YouTube Boost, TikTok Boost, Facebook Followers, and Paid Group Promotion through a complete Meta Ads Manager-style dashboard.',
-              'যেকোনো ধরনের Facebook বুস্ট, YouTube বুস্ট, TikTok বুস্ট, Facebook ফলোয়ার এবং পেইড গ্রুপ প্রমোশন করুন সম্পূর্ণ Ads Manager স্টাইল ড্যাশবোর্ডের মাধ্যমে।'
+              'Click any service below to launch targeted Facebook Boosts, YouTube/TikTok campaigns, 1K–20K+ Followers, Group Promotions, or custom Animation Reels Videos.',
+              'যেকোনো ধরনের Facebook বুস্ট, YouTube/TikTok বুস্ট, ফলোয়ার/ভিউজ, গ্রুপ প্রমোশন অথবা কাস্টম অ্যানিমেশন রিলস ভিডিও অর্ডার করতে নিচের সার্ভিসে ক্লিক করুন।'
             )}
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/signup"
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition hover:from-blue-500 hover:to-indigo-500"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>{bi('Sign Up to Launch Campaign', 'ক্যাম্পেইন শুরু করতে সাইন আপ করুন')}</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-6 py-3.5 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-white"
-            >
-              <BarChart3 className="h-4 w-4 text-blue-400" />
-              <span>{bi('Login to Ads Manager', 'অ্যাডস ম্যানেজারে লগইন করুন')}</span>
-            </Link>
-          </div>
+          {!loggedUser ? (
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/signup"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition hover:from-blue-500 hover:to-indigo-500"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>{bi('Sign Up to Launch Campaign', 'ক্যাম্পেইন শুরু করতে সাইন আপ করুন')}</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-6 py-3.5 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-white"
+              >
+                <BarChart3 className="h-4 w-4 text-blue-400" />
+                <span>{bi('Login to Ads Manager', 'অ্যাডস ম্যানেজারে লগইন করুন')}</span>
+              </Link>
+            </div>
+          ) : loggedUser.role === 'admin' ? (
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-indigo-500 hover:to-blue-500"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span>{bi('Open Admin Control Center', 'অ্যাডমিন কন্ট্রোল সেন্টার খুলুন')}</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/admin?tab=wallet"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-white"
+              >
+                <span>{bi('Wallet & User Requests', 'ওয়ালেট ও ইউজার রিকোয়েস্ট')}</span>
+              </Link>
+            </div>
+          ) : (
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/dashboard#orders"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-blue-500 hover:to-indigo-500"
+              >
+                <BarChart3 className="h-4 w-4" />
+                <span>{bi('Active & Processing Orders', 'চলমান ও প্রক্রিয়াধীন সার্ভিস দেখুন')}</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <a
+                href="#services"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-white"
+              >
+                <Layers className="h-4 w-4 text-blue-400" />
+                <span>{bi('Choose a Service Below', 'নিচ থেকে সার্ভিস বেছে নিন')}</span>
+              </a>
+            </div>
+          )}
 
-          {/* Direct Admin Contact Buttons */}
+          {/* Direct Support Buttons */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs">
             <a
-              href="https://facebook.com/am-boost-service"
+              href={contactLinks.fb}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-500/10 px-3.5 py-1.5 font-medium text-blue-300 hover:bg-blue-500/20"
             >
               <Globe className="h-3.5 w-3.5" />
-              <span>{bi('Admin Facebook Profile', 'অ্যাডমিন ফেসবুক প্রোফাইল')}</span>
+              <span>{bi('Agency Facebook Profile', 'এজেন্সি ফেসবুক প্রোফাইল')}</span>
             </a>
             <a
-              href="https://t.me/amboostservice"
+              href={contactLinks.telegram}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/10 px-3.5 py-1.5 font-medium text-sky-300 hover:bg-sky-500/20"
@@ -188,7 +282,7 @@ export default function HomePage() {
               <span>{bi('Telegram Support', 'টেলিগ্রাম সাপোর্ট')}</span>
             </a>
             <a
-              href="https://wa.me/8801700000001"
+              href={contactLinks.whatsapp}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-1.5 font-medium text-emerald-300 hover:bg-emerald-500/20"
@@ -199,7 +293,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Services Showcase */}
+        {/* Interactive Clickable Services Showcase */}
         <div id="services" className="mt-14 scroll-mt-20">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -208,8 +302,8 @@ export default function HomePage() {
               </h2>
               <p className="mt-1 text-sm text-slate-400">
                 {bi(
-                  'Sign up first to access live USD-to-BDT pricing and audience targeting controls.',
-                  'লাইভ ডলার-টু-টাকা রেট এবং অডিয়েন্স টার্গেটিং ব্যবহার করতে প্রথমে সাইন আপ করুন।'
+                  'Click any service card to jump directly into its dedicated setup & order screen.',
+                  'যেকোনো সার্ভিস কার্ডে ক্লিক করলেই সরাসরি সেই সার্ভিসের নির্দিষ্ট অর্ডার অপশনে নিয়ে যাবে (লগইন না থাকলে সাইন আপে যাবে)।'
                 )}
               </p>
             </div>
@@ -226,35 +320,44 @@ export default function HomePage() {
             {SERVICES.map((svc) => {
               const Icon = svc.icon;
               return (
-                <div
-                  key={svc.nameEn}
-                  className={`rounded-2xl border p-5 backdrop-blur transition ${
+                <button
+                  key={svc.slug}
+                  type="button"
+                  onClick={() => handleServiceClick(svc.slug)}
+                  className={`group flex flex-col justify-between rounded-2xl border p-5 text-left backdrop-blur transition hover:-translate-y-0.5 ${
                     svc.highlight
-                      ? 'border-blue-500/60 bg-gradient-to-b from-blue-950/60 to-slate-900/90 shadow-xl shadow-blue-950/30 md:col-span-2 lg:col-span-1'
-                      : 'border-slate-800 bg-slate-900/65 hover:border-slate-700'
+                      ? 'border-blue-500/60 bg-gradient-to-b from-blue-950/60 to-slate-900/90 shadow-xl shadow-blue-950/30 hover:border-blue-400'
+                      : 'border-slate-800 bg-slate-900/65 hover:border-blue-500/60'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-400">
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        svc.highlight
-                          ? 'bg-blue-500 text-white'
-                          : 'border border-slate-700 bg-slate-950 text-slate-300'
-                      }`}
-                    >
-                      {bi(svc.tagEn, svc.tagBn)}
-                    </span>
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-400">
+                        <Icon className="h-5 w-5" />
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          svc.highlight
+                            ? 'bg-blue-500 text-white'
+                            : 'border border-slate-700 bg-slate-950 text-slate-300'
+                        }`}
+                      >
+                        {bi(svc.tagEn, svc.tagBn)}
+                      </span>
+                    </div>
+                    <h3 className="mt-4 text-lg font-bold text-white">
+                      {bi(svc.nameEn, svc.nameBn)}
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-400">
+                      {bi(svc.descEn, svc.descBn)}
+                    </p>
                   </div>
-                  <h3 className="mt-4 text-lg font-bold text-white">
-                    {bi(svc.nameEn, svc.nameBn)}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-400">
-                    {bi(svc.descEn, svc.descBn)}
-                  </p>
-                </div>
+
+                  <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-blue-400 group-hover:underline">
+                    <span>{bi('Open This Service', 'এই সার্ভিসে যান')}</span>
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </div>
+                </button>
               );
             })}
           </div>
@@ -316,15 +419,20 @@ export default function HomePage() {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                {bi('Job Offer & Lead Objectives', 'জব অফার ও লিড অবজেক্টিভ')}
+                {bi('Custom Reels Animation Videos', 'কাস্টম অ্যানিমেশন ও রিলস ভিডিও')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                 {bi('bKash · Nagad · Rocket · Binance', 'বিকাশ · নগদ · রকেট · বাইন্যান্স')}
               </span>
             </div>
-            <Link href="/signup" className="font-semibold text-blue-400 hover:underline">
-              {bi('Get Started Now →', 'এখনই শুরু করুন →')}
+            <Link
+              href={loggedUser ? '/dashboard' : '/signup'}
+              className="font-semibold text-blue-400 hover:underline"
+            >
+              {loggedUser
+                ? bi('Open Ad Manager →', 'অ্যাডস ম্যানেজার খুলুন →')
+                : bi('Get Started Now →', 'এখনই শুরু করুন →')}
             </Link>
           </div>
         </div>

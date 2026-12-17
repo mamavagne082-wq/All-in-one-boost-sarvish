@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Headphones,
   HelpCircle,
   Home,
   Languages,
@@ -13,7 +14,6 @@ import {
   LogOut,
   Menu,
   Moon,
-  ShieldCheck,
   Sun,
   UserPlus,
   X,
@@ -28,7 +28,7 @@ const NAV_LINKS = [
   { href: '/#services', en: 'Services', bn: 'সার্ভিস', icon: Layers },
   { href: '/dashboard', en: 'Ad Manager', bn: 'অ্যাড ম্যানেজার', icon: LayoutDashboard },
   { href: '/faq', en: 'FAQ & Guide', bn: 'গাইড ও FAQ', icon: HelpCircle },
-  { href: '/admin', en: 'Admin', bn: 'অ্যাডমিন', icon: ShieldCheck },
+  { href: '/help', en: '24/7 Help Service', bn: '২৪/৭ হেল্প সার্ভিস', icon: Headphones },
 ];
 
 export function Navbar() {

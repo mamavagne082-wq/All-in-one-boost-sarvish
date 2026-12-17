@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Layers, Sparkles } from 'lucide-react';
 import {
@@ -8,12 +8,24 @@ import {
   DEFAULT_SETTINGS,
   calculateDynamicBDT,
   fetchSettings,
+  getStoredToken,
+  getStoredUser,
 } from '@/lib/api';
 import { usePreferences } from './AppPreferencesProvider';
 
 export function DynamicComboShowcase() {
+  const router = useRouter();
   const { bi } = usePreferences();
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
+
+  function handleComboSelect() {
+    const dest = '/dashboard?service=combo';
+    if (getStoredToken() && getStoredUser()) {
+      router.push(dest);
+    } else {
+      router.push(`/signup?next=${encodeURIComponent(dest)}`);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -52,13 +64,14 @@ export function DynamicComboShowcase() {
             )}
           </p>
         </div>
-        <Link
-          href="/dashboard"
+        <button
+          type="button"
+          onClick={handleComboSelect}
           className="inline-flex items-center gap-1 text-sm font-semibold text-blue-400 hover:underline"
         >
           <span>{bi('Order a Combo Package', 'কম্বো প্যাকেজ অর্ডার করুন')}</span>
           <ArrowRight className="h-4 w-4" />
-        </Link>
+        </button>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -94,12 +107,13 @@ export function DynamicComboShowcase() {
                     ৳{calc.totalBDT.toLocaleString()}
                   </p>
                 </div>
-                <Link
-                  href="/dashboard"
+                <button
+                  type="button"
+                  onClick={handleComboSelect}
                   className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
                 >
                   {bi('Select', 'সিলেক্ট করুন')}
-                </Link>
+                </button>
               </div>
             </div>
           );

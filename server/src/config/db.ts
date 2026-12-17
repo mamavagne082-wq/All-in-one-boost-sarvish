@@ -60,6 +60,7 @@ async function startLocalMongoFallback(): Promise<boolean> {
         instance: {
           dbPath,
           storageEngine: 'wiredTiger',
+          launchTimeout: 30000,
         },
       });
       registerLocalShutdownHook();
@@ -76,6 +77,9 @@ async function startLocalMongoFallback(): Promise<boolean> {
       localMongoServer = await MongoMemoryServer.create({
         binary: {
           version: '6.0.14',
+        },
+        instance: {
+          launchTimeout: 30000,
         },
       });
       registerLocalShutdownHook();

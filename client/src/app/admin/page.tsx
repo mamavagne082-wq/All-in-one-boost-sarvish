@@ -1,18 +1,24 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  Check,
   CheckCircle2,
+  Clapperboard,
   ClipboardList,
   Clock,
+  Copy,
   DollarSign,
   ExternalLink,
+  Eye,
+  KeyRound,
   Loader2,
-  Lock,
   Megaphone,
   MessageSquare,
+  Minus,
   Plus,
   RefreshCw,
   Save,
@@ -21,15 +27,21 @@ import {
   Settings as SettingsIcon,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Tag,
   Trash2,
+  Upload,
+  UserPlus,
   Users,
   Wallet,
+  X,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { usePreferences } from '@/components/AppPreferencesProvider';
 import { InvoiceGenerator } from '@/components/InvoiceGenerator';
+import { OtpChallengeBox } from '@/components/OtpChallengeBox';
+import { PasswordInput } from '@/components/PasswordInput';
 import {
   AdminUserRow,
   AgencySettings,
@@ -40,12 +52,15 @@ import {
   ComboPackage,
   DEFAULT_SETTINGS,
   OrderStatus,
+  OtpChallengeResponse,
   Platform,
   PromoCodeItem,
   WalletTransactionItem,
   adminSyncOrderMeta,
+  adjustAdminUserWallet,
   broadcastPromoAlert,
   createAdminPromo,
+  createAdminUser,
   deleteAdminPromo,
   fetchAdminDeposits,
   fetchAdminPromos,
@@ -55,8 +70,11 @@ import {
   fetchCurrentUser,
   fetchSettings,
   fetchUserMessages,
+  getAnimationDownloadUrl,
   getStoredToken,
   loginUser,
+  manageAdminUser,
+  resendLoginOtp,
   reviewWalletDeposit,
   sendSupportMessage,
   setStoredSession,
@@ -65,6 +83,8 @@ import {
   updateAdminOrder,
   updateAdminPromo,
   updateAdminSettings,
+  uploadAnimationVideo,
+  verifyLoginOtp,
 } from '@/lib/api';
 
 type AdminTab =
@@ -83,6 +103,7 @@ const PLATFORMS: ('All' | Platform)[] = [
   'TikTok Boost',
   'FB Followers',
   'Group Promotion',
+  'Animation Video',
   'Combo Packages',
 ];
 
@@ -104,8 +125,22 @@ const STATUS_BADGE: Record<OrderStatus, string> = {
   'Flagged for Review': 'border-orange-500/40 bg-orange-500/10 text-orange-300',
 };
 
-export default function AdminPage() {
+const VALID_ADMIN_TABS: AdminTab[] = [
+  'orders',
+  'wallet',
+  'promos',
+  'settings',
+  'blacklist',
+  'users',
+  'inbox',
+];
+
+function AdminControlContent() {
   const { bi } = usePreferences();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const inspectUserParam = searchParams.get('inspectUser');
+
   const [authChecking, setAuthChecking] = useState(true);
   const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
 
@@ -113,8 +148,12 @@ export default function AdminPage() {
   const [loginId, setLoginId] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
+  const [adminChallenge, setAdminChallenge] = useState<OtpChallengeResponse | null>(null);
+  const [adminOtp, setAdminOtp] = useState('');
 
   const [activeTab, setActiveTab] = useState<AdminTab>('orders');
+  const [lastSyncedTab, setLastSyncedTab] = useState<string | null>(null);
+  const [lastInspectedUserParam, setLastInspectedUserParam] = useState<string | null>(null);
   const [orders, setOrders] = useState<BoostOrder[]>([]);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
@@ -151,9 +190,11 @@ export default function AdminPage() {
   const [savingPromo, setSavingPromo] = useState(false);
   const [broadcastingId, setBroadcastingId] = useState<string | null>(null);
 
-  // Blacklist drafts
+  // Blacklist & Audience drafts
   const [blacklistKeywordsInput, setBlacklistKeywordsInput] = useState('');
   const [blacklistUrlsInput, setBlacklistUrlsInput] = useState('');
+  const [audienceCountriesInput, setAudienceCountriesInput] = useState('');
+  const [audienceNichesInput, setAudienceNichesInput] = useState('');
 
   // Combo draft
   const [newComboName, setNewComboName] = useState('');
@@ -168,14 +209,300 @@ export default function AdminPage() {
   const [sendingReply, setSendingReply] = useState(false);
 
   const [savingSettings, setSavingSettings] = useState(false);
+  const [selectedOrderForCopy, setSelectedOrderForCopy] = useState<BoostOrder | null>(null);
+  const [copiedOrderDetails, setCopiedOrderDetails] = useState(false);
+  const [viewingUserOrders, setViewingUserOrders] = useState<AdminUserRow | null>(null);
+  const [videoUrlDrafts, setVideoUrlDrafts] = useState<Record<string, string>>({});
+  const [uploadingOrderId, setUploadingOrderId] = useState<string | null>(null);
+
+  // User Full Control & Create Client states
+  const [managingUser, setManagingUser] = useState<AdminUserRow | null>(null);
+  const [walletAdjustAmount, setWalletAdjustAmount] = useState('500');
+  const [walletAdjustMethod, setWalletAdjustMethod] = useState('bKash / Admin Credit');
+  const [walletAdjustNote, setWalletAdjustNote] = useState('');
+  const [walletAdjustLoading, setWalletAdjustLoading] = useState(false);
+  const [editUserName, setEditUserName] = useState('');
+  const [editUserPhone, setEditUserPhone] = useState('');
+  const [editUserTwoFactor, setEditUserTwoFactor] = useState(true);
+  const [editUserEmailVerified, setEditUserEmailVerified] = useState(true);
+  const [savingManagedUser, setSavingManagedUser] = useState(false);
+
+  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPhone, setNewUserPhone] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserWallet, setNewUserWallet] = useState('0');
+  const [newUserTwoFactor, setNewUserTwoFactor] = useState(true);
+  const [creatingUser, setCreatingUser] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  function openManageUserModal(u: AdminUserRow) {
+    setManagingUser(u);
+    setEditUserName(u.name);
+    setEditUserPhone(u.phone);
+    setEditUserTwoFactor(u.twoFactorEnabled !== false);
+    setEditUserEmailVerified(u.emailVerified !== false);
+    setWalletAdjustAmount('500');
+    setWalletAdjustMethod('bKash / Admin Credit');
+    setWalletAdjustNote('');
+  }
+
+  async function handleWalletAdjust(action: 'add' | 'deduct') {
+    if (!managingUser) return;
+    const amt = Math.round(Number(walletAdjustAmount) || 0);
+    if (amt < 1) {
+      setError('Enter a valid BDT amount (>= 1).');
+      return;
+    }
+    setWalletAdjustLoading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await adjustAdminUserWallet(managingUser._id, {
+        action,
+        amountBDT: amt,
+        paymentMethod: walletAdjustMethod,
+        note: walletAdjustNote.trim() || undefined,
+      });
+      setUsers((prev) =>
+        prev.map((row) =>
+          row._id === managingUser._id
+            ? { ...row, walletBalanceBDT: res.user.walletBalanceBDT }
+            : row
+        )
+      );
+      setManagingUser((prev) =>
+        prev ? { ...prev, walletBalanceBDT: res.user.walletBalanceBDT } : prev
+      );
+      setWalletAdjustNote('');
+      setNotice(
+        `${action === 'add' ? 'Added' : 'Deducted'} ৳${amt.toLocaleString()} ${
+          action === 'add' ? 'to' : 'from'
+        } ${managingUser.name}'s wallet! New balance: ৳${(res.user.walletBalanceBDT ?? 0).toLocaleString()}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update wallet balance.');
+    } finally {
+      setWalletAdjustLoading(false);
+    }
+  }
+
+  async function handleSaveManagedUser(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!managingUser) return;
+    setSavingManagedUser(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await manageAdminUser(managingUser._id, {
+        name: editUserName.trim(),
+        phone: editUserPhone.trim(),
+        twoFactorEnabled: editUserTwoFactor,
+        emailVerified: editUserEmailVerified,
+      });
+      setUsers((prev) =>
+        prev.map((row) =>
+          row._id === managingUser._id
+            ? {
+                ...row,
+                name: res.user.name,
+                phone: res.user.phone,
+                twoFactorEnabled: res.user.twoFactorEnabled,
+                emailVerified: res.user.emailVerified,
+              }
+            : row
+        )
+      );
+      setManagingUser((prev) => (prev ? { ...prev, ...res.user } : prev));
+      setNotice(`Updated user profile & OTP settings for ${res.user.name}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update user settings.');
+    } finally {
+      setSavingManagedUser(false);
+    }
+  }
+
+  async function handleCreateUser(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setCreatingUser(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await createAdminUser({
+        name: newUserName.trim(),
+        email: newUserEmail.trim(),
+        phone: newUserPhone.trim(),
+        password: newUserPassword,
+        walletBalanceBDT: Number(newUserWallet) || 0,
+        twoFactorEnabled: newUserTwoFactor,
+      });
+      setUsers((prev) => [res.user, ...prev]);
+      setNewUserName('');
+      setNewUserEmail('');
+      setNewUserPhone('');
+      setNewUserPassword('');
+      setNewUserWallet('0');
+      setShowCreateUser(false);
+      setNotice(
+        `Client account created for ${res.user.name} (${res.user.email}) with ৳${(res.user.walletBalanceBDT ?? 0).toLocaleString()} wallet balance.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create client user.');
+    } finally {
+      setCreatingUser(false);
+    }
+  }
+
+  function formatFullOrderCopyText(order: BoostOrder): string {
+    const owner = typeof order.userId === 'object' && order.userId ? order.userId : null;
+    const lines = [
+      `=== AM Boost Service — Order Details ===`,
+      `Order ID: ${order.orderId}`,
+      `Status: ${order.status}`,
+      `Created: ${new Date(order.createdAt).toLocaleString()}`,
+      `Client Name: ${owner?.name || 'User'}`,
+      `Client Phone: ${owner?.phone || 'N/A'}`,
+      `Client Email: ${owner?.email || 'N/A'}`,
+      `Platform / Service: ${order.platform} — ${order.serviceType}`,
+      `Objective: ${order.objective}`,
+      `Target / Post URL: ${order.postUrl}`,
+    ];
+    if (order.quantity) {
+      lines.push(`Quantity: ${order.quantity.toLocaleString()} (${order.engagementType || order.serviceType})`);
+    }
+    if (order.animationSpec) {
+      lines.push(
+        `Animation Video Style: ${order.animationSpec.videoStyle}`,
+        `Video Category: ${order.animationSpec.videoCategory}`,
+        `Duration: ${order.animationSpec.durationMinutes} min`,
+        `Script / Topic Notes: ${order.animationSpec.scriptNotes || 'N/A'}`
+      );
+      if (order.animationSpec.deliverableUrl) {
+        lines.push(`Deliverable Video URL: ${getAnimationDownloadUrl(order.orderId)}`);
+      }
+    } else if (!order.quantity) {
+      lines.push(
+        `Target Countries: ${order.targeting.country.join(', ')}`,
+        `City / Area: ${order.targeting.area}`,
+        `Age Range: ${order.targeting.ageMin} - ${order.targeting.ageMax}`,
+        `Gender: ${order.targeting.gender}`,
+        `Audience Keywords: ${order.targeting.audienceKeywords}`
+      );
+    }
+    lines.push(
+      `Budget: $${order.budgetUSD} USD | Total BDT: ৳${order.totalBDT.toLocaleString()} | Duration: ${order.durationDays} day(s)`,
+      `Payment Method: ${order.paymentMethod}`,
+      `Sender Number: ${order.senderNumber}`,
+      `TrxID: ${order.trxId}`,
+      `Payment Verified: ${order.paymentVerified ? 'Yes' : 'No'}`,
+      `Page Access Granted: ${order.pageAccessGranted ? 'Yes' : 'No'}`
+    );
+    if (order.clientTag) lines.push(`Client Tag: ${order.clientTag}`);
+    return lines.join('\n');
+  }
+
+  async function handleCopyFullOrder(order: BoostOrder) {
+    try {
+      await navigator.clipboard.writeText(formatFullOrderCopyText(order));
+      setCopiedOrderDetails(true);
+      setTimeout(() => setCopiedOrderDetails(false), 2000);
+    } catch {
+      setError('Clipboard copy permission blocked by browser.');
+    }
+  }
+
+  async function handleVideoFileUpload(order: BoostOrder, file: File) {
+    if (file.size > 24 * 1024 * 1024) {
+      setError('Video file exceeds 24MB limit. Please compress or paste a cloud download URL instead.');
+      return;
+    }
+    setUploadingOrderId(order.orderId);
+    setError(null);
+    setNotice(null);
+    try {
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || '');
+          const comma = result.indexOf(',');
+          resolve(comma >= 0 ? result.slice(comma + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('Failed to read selected video file.'));
+        reader.readAsDataURL(file);
+      });
+
+      const res = await uploadAnimationVideo(order.orderId, file.name, base64Data);
+      setOrders((prev) => prev.map((o) => (o.orderId === order.orderId ? res.order : o)));
+      setNotice(`Animation video uploaded for ${order.orderId} and marked Completed!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Video upload failed.');
+    } finally {
+      setUploadingOrderId(null);
+    }
+  }
+
+  async function handleSaveVideoUrl(order: BoostOrder) {
+    const url = (videoUrlDrafts[order.orderId] ?? order.animationSpec?.deliverableUrl ?? '').trim();
+    if (!url) {
+      setError('Enter a video download URL or upload a file from your computer.');
+      return;
+    }
+    setUpdatingOrderId(order.orderId);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await updateAdminOrder(order.orderId, {
+        animationDeliverableUrl: url,
+        status: 'Completed',
+      });
+      setOrders((prev) => prev.map((o) => (o.orderId === order.orderId ? res.order : o)));
+      setNotice(`Deliverable URL saved for ${order.orderId} and marked Completed!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save video deliverable URL.');
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  }
 
   const syncSettingsToForm = useCallback((loaded: AgencySettings) => {
     setSettings(loaded);
     setBlacklistKeywordsInput((loaded.blacklist?.keywords || []).join(', '));
     setBlacklistUrlsInput((loaded.blacklist?.urls || []).join(', '));
+    setAudienceCountriesInput(
+      (loaded.audienceConfig?.countries || DEFAULT_SETTINGS.audienceConfig!.countries).join(', ')
+    );
+    setAudienceNichesInput(
+      (loaded.audienceConfig?.niches || DEFAULT_SETTINGS.audienceConfig!.niches).join(', ')
+    );
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (tabParam && VALID_ADMIN_TABS.includes(tabParam as AdminTab) && tabParam !== lastSyncedTab) {
+        setLastSyncedTab(tabParam);
+        setActiveTab(tabParam as AdminTab);
+      }
+      if (inspectUserParam && inspectUserParam !== lastInspectedUserParam && users.length > 0) {
+        const matched = users.find((u) => u._id === inspectUserParam);
+        setLastInspectedUserParam(inspectUserParam);
+        if (matched) {
+          setActiveTab('users');
+          setManagingUser(matched);
+          setEditUserName(matched.name);
+          setEditUserPhone(matched.phone);
+          setEditUserTwoFactor(matched.twoFactorEnabled !== false);
+          setEditUserEmailVerified(matched.emailVerified !== false);
+          setWalletAdjustAmount('500');
+          setWalletAdjustMethod('bKash / Admin Credit');
+          setWalletAdjustNote('');
+        }
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [tabParam, inspectUserParam, lastSyncedTab, lastInspectedUserParam, users]);
 
   const loadAllAdminData = useCallback(async () => {
     setError(null);
@@ -240,18 +567,69 @@ export default function AdminPage() {
     setLoginLoading(true);
     try {
       const res = await loginUser({ identifier: loginId.trim(), password: loginPassword });
+      if (res.requiresOtp) {
+        setAdminChallenge(res);
+        setAdminOtp('');
+        return;
+      }
+      if (!res.user || !res.token) {
+        setError(bi('Admin login failed.', 'অ্যাডমিন লগইন ব্যর্থ হয়েছে।'));
+        return;
+      }
       if (res.user.role !== 'admin') {
-        setError('This account does not have Admin privileges.');
-        setLoginLoading(false);
+        setError(bi('This account does not have Admin privileges.', 'এই অ্যাকাউন্টের অ্যাডমিন অনুমতি নেই।'));
         return;
       }
       setStoredSession(res.token, res.user);
       setAdminUser(res.user);
       await loadAllAdminData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Admin login failed.');
+      setError(err instanceof Error ? err.message : bi('Admin login failed.', 'অ্যাডমিন লগইন ব্যর্থ হয়েছে।'));
     } finally {
       setLoginLoading(false);
+    }
+  }
+
+  async function handleAdminOtpVerify(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!adminChallenge) return;
+    setError(null);
+    setLoginLoading(true);
+    try {
+      const res = await verifyLoginOtp({
+        otpSessionId: adminChallenge.otpSessionId,
+        otp: adminOtp.trim(),
+      });
+      if (res.user.role !== 'admin') {
+        setError(bi('This account does not have Admin privileges.', 'এই অ্যাকাউন্টের অ্যাডমিন অনুমতি নেই।'));
+        return;
+      }
+      setStoredSession(res.token, res.user);
+      setAdminUser(res.user);
+      setAdminChallenge(null);
+      setAdminOtp('');
+      await loadAllAdminData();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : bi('OTP verification failed.', 'OTP ভেরিফিকেশন ব্যর্থ হয়েছে।')
+      );
+    } finally {
+      setLoginLoading(false);
+    }
+  }
+
+  async function handleAdminOtpResend() {
+    if (!adminChallenge) return;
+    setError(null);
+    try {
+      const res = await resendLoginOtp(adminChallenge.otpSessionId);
+      setAdminChallenge(res);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : bi('Could not resend OTP.', 'আবার OTP পাঠানো যায়নি।')
+      );
     }
   }
 
@@ -330,6 +708,10 @@ export default function AdminPage() {
       setNotice(`Deposit ${tx.txId} marked ${status}.`);
       const usersRes = await fetchAdminUsers();
       setUsers(usersRes.users);
+      if (managingUser) {
+        const refreshed = usersRes.users.find((u) => u._id === managingUser._id);
+        if (refreshed) setManagingUser(refreshed);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to review deposit.');
     } finally {
@@ -465,6 +847,7 @@ export default function AdminPage() {
       const res = await updateAdminSettings(nextSettings);
       syncSettingsToForm(res.settings);
       setNotice(successMessage);
+      window.dispatchEvent(new Event('am-settings-updated'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save settings.');
     } finally {
@@ -474,9 +857,25 @@ export default function AdminPage() {
 
   async function handleSaveSettings(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const countries = audienceCountriesInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const niches = audienceNichesInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const updated: AgencySettings = {
+      ...settings,
+      audienceConfig: {
+        countries:
+          countries.length > 0 ? countries : DEFAULT_SETTINGS.audienceConfig!.countries,
+        niches: niches.length > 0 ? niches : DEFAULT_SETTINGS.audienceConfig!.niches,
+      },
+    };
     await persistGlobalSettings(
-      settings,
-      'Global Config, Dynamic Rates, Payment Channels & Invoice Settings saved!'
+      updated,
+      'Global Config, Dynamic Rates, Notice, Numbers & Audience Presets saved!'
     );
   }
 
@@ -601,52 +1000,68 @@ export default function AdminPage() {
             </p>
           </div>
 
-          <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                {bi('Admin Email or Phone', 'অ্যাডমিন ইমেইল বা ফোন')}
-              </label>
-              <input
-                type="text"
-                required
-                value={loginId}
-                onChange={(e) => setLoginId(e.target.value)}
-                placeholder="admin@amboost.com"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+          {adminChallenge ? (
+            <div className="mt-6">
+              <OtpChallengeBox
+                challenge={adminChallenge}
+                otp={adminOtp}
+                onOtpChange={setAdminOtp}
+                onVerify={handleAdminOtpVerify}
+                onResend={handleAdminOtpResend}
+                onBack={() => {
+                  setAdminChallenge(null);
+                  setAdminOtp('');
+                  setError(null);
+                }}
+                verifying={loginLoading}
+                error={error}
+                submitLabel={bi('Verify OTP & Open Admin Panel', 'OTP যাচাই করে অ্যাডমিন প্যানেল খুলুন')}
+                backLabel={bi('Back to Admin Login', 'পিছনে যান')}
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                {bi('Password', 'পাসওয়ার্ড')}
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          ) : (
+            <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  {bi('Admin Email or Phone', 'অ্যাডমিন ইমেইল বা ফোন')}
+                </label>
                 <input
-                  type="password"
+                  type="text"
                   required
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-sm text-white outline-none focus:border-blue-500"
+                  value={loginId}
+                  onChange={(e) => setLoginId(e.target.value)}
+                  placeholder="admin@amboost.com"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
                 />
               </div>
-            </div>
-
-            {error && (
-              <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                {error}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  {bi('Password', 'পাসওয়ার্ড')}
+                </label>
+                <PasswordInput
+                  required
+                  autoComplete="current-password"
+                  value={loginPassword}
+                  onChange={setLoginPassword}
+                />
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={loginLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
-            >
-              {loginLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>{bi('Sign In to Admin Panel', 'অ্যাডমিন প্যানেলে লগইন করুন')}</span>
-            </button>
-          </form>
+              {error && (
+                <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loginLoading}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
+              >
+                {loginLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{bi('Sign In & Send OTP', 'লগইন করুন (OTP পাঠান)')}</span>
+              </button>
+            </form>
+          )}
         </div>
       </div>
     );
@@ -707,6 +1122,67 @@ export default function AdminPage() {
           <p className="mt-1 text-2xl font-bold text-amber-300">{analytics.pendingCount}</p>
         </div>
       </div>
+
+      {/* Live Pending Wallet Top-Up Notification Strip (Click -> Opens User Profile) */}
+      {analytics.pendingDeposits > 0 && (
+        <div className="space-y-2.5 rounded-2xl border border-cyan-500/40 bg-cyan-950/25 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-cyan-300">
+              <Wallet className="h-4 w-4 text-cyan-400" />
+              {bi(
+                `Pending Wallet Money Requests (${analytics.pendingDeposits}) — Click to Open User Profile & Approve`,
+                `ওয়ালেটে টাকা যোগ করার নতুন রিকোয়েস্ট (${analytics.pendingDeposits}) — প্রোফাইল খুলে অ্যাপ্রুভ করুন`
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveTab('wallet')}
+              className="text-xs font-semibold text-cyan-300 hover:underline"
+            >
+              {bi('Open Deposits Tab →', 'সব ডিপোজিট দেখুন →')}
+            </button>
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {deposits
+              .filter((d) => d.status === 'Pending')
+              .slice(0, 6)
+              .map((tx) => {
+                const clientObj =
+                  typeof tx.userId === 'object' && tx.userId ? tx.userId : null;
+                const uid = clientObj?._id || String(tx.userId);
+                return (
+                  <div
+                    key={tx._id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-cyan-500/30 bg-slate-950/90 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-white">
+                        {clientObj?.name || 'User'} · ৳{tx.amountBDT.toLocaleString()}
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-amber-300">
+                        {tx.paymentMethod} · {tx.trxId}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = users.find((u) => u._id === uid);
+                        if (target) {
+                          openManageUserModal(target);
+                        } else {
+                          setActiveTab('wallet');
+                        }
+                      }}
+                      className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
+                    >
+                      {bi('Open Profile & Approve', 'প্রোফাইল খুলুন')}
+                    </button>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-4">
@@ -898,9 +1374,32 @@ export default function AdminPage() {
                           {order.paymentVerified ? 'Paid / Verified' : 'Unverified'})
                         </p>
                         <p className="text-xs text-slate-400">
-                          Targeting: {order.targeting.country.join(', ')} ({order.targeting.area}) ·
-                          Age {order.targeting.ageMin}-{order.targeting.ageMax} ·{' '}
-                          {order.targeting.gender} · Niche: {order.targeting.audienceKeywords}
+                          {order.platform === 'FB Followers' && order.quantity ? (
+                            <>
+                              Package Qty:{' '}
+                              <strong className="text-cyan-300">
+                                {order.quantity.toLocaleString()} ×{' '}
+                                {order.engagementType || order.serviceType}
+                              </strong>
+                            </>
+                          ) : order.platform === 'Animation Video' && order.animationSpec ? (
+                            <>
+                              Animation:{' '}
+                              <strong className="text-fuchsia-300">
+                                {order.animationSpec.videoStyle} · {order.animationSpec.videoCategory}{' '}
+                                ({order.animationSpec.durationMinutes} min)
+                              </strong>{' '}
+                              {order.animationSpec.scriptNotes
+                                ? `— ${order.animationSpec.scriptNotes}`
+                                : ''}
+                            </>
+                          ) : (
+                            <>
+                              Targeting: {order.targeting.country.join(', ')} ({order.targeting.area})
+                              · Age {order.targeting.ageMin}-{order.targeting.ageMax} ·{' '}
+                              {order.targeting.gender} · Niche: {order.targeting.audienceKeywords}
+                            </>
+                          )}
                         </p>
                         <a
                           href={order.postUrl}
@@ -914,6 +1413,15 @@ export default function AdminPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrderForCopy(order)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/10 px-2.5 py-1.5 text-xs font-semibold text-blue-200 hover:bg-blue-500/20"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>Details &amp; Copy</span>
+                        </button>
+
                         <InvoiceGenerator
                           order={order}
                           client={{
@@ -963,6 +1471,71 @@ export default function AdminPage() {
                     </div>
 
                     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+                      {order.platform === 'Animation Video' && (
+                        <div className="mb-1 flex w-full flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+                          <Clapperboard className="h-4 w-4 text-fuchsia-400" />
+                          <span className="text-xs font-bold text-fuchsia-200">
+                            Deliver Animation / Reels Video:
+                          </span>
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-fuchsia-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-fuchsia-500">
+                            {uploadingOrderId === order.orderId ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {uploadingOrderId === order.orderId
+                                ? 'Uploading...'
+                                : 'Upload Video (max 24MB)'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="video/*"
+                              className="hidden"
+                              disabled={uploadingOrderId === order.orderId}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleVideoFileUpload(order, f);
+                              }}
+                            />
+                          </label>
+                          <input
+                            type="url"
+                            value={
+                              videoUrlDrafts[order.orderId] ??
+                              order.animationSpec?.deliverableUrl ??
+                              ''
+                            }
+                            onChange={(e) =>
+                              setVideoUrlDrafts((prev) => ({
+                                ...prev,
+                                [order.orderId]: e.target.value,
+                              }))
+                            }
+                            placeholder="Or paste external download URL..."
+                            className="min-w-[220px] flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={updatingOrderId === order.orderId}
+                            onClick={() => void handleSaveVideoUrl(order)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-500/40 bg-fuchsia-500/15 px-3 py-1.5 text-xs font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25"
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            <span>Save URL &amp; Complete</span>
+                          </button>
+                          {order.animationSpec?.deliverableUrl && (
+                            <a
+                              href={getAnimationDownloadUrl(order.orderId)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-semibold text-emerald-400 hover:underline"
+                            >
+                              Uploaded Ready
+                            </a>
+                          )}
+                        </div>
+                      )}
                       <div>
                         <label className="block text-[11px] text-slate-400">
                           Meta Campaign ID
@@ -1135,7 +1708,19 @@ export default function AdminPage() {
                         <td className="px-4 py-3 font-semibold text-slate-200">{tx.status}</td>
                         <td className="px-4 py-3">
                           {tx.status === 'Pending' ? (
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const uid = client?._id || String(tx.userId);
+                                  const target = users.find((u) => u._id === uid);
+                                  if (target) openManageUserModal(target);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/15 px-2.5 py-1 font-semibold text-blue-200 hover:bg-blue-500/25"
+                              >
+                                <Eye className="h-3 w-3" />
+                                <span>Open User Profile</span>
+                              </button>
                               <button
                                 type="button"
                                 disabled={reviewingTxId === tx._id}
@@ -1419,6 +2004,53 @@ export default function AdminPage() {
             </div>
           </div>
 
+          {/* Fixed Package Rates (BDT) */}
+          <div className="space-y-3 rounded-xl border border-cyan-500/30 bg-slate-950/75 p-4">
+            <h3 className="text-sm font-bold text-white">
+              Fixed Package Rates (BDT) — Followers, Views, Group Promo &amp; Animation Video
+            </h3>
+            <p className="text-xs text-slate-400">
+              Changes immediately update follower/likes presets (1K–20K+), paid group promos, and
+              per-minute animation video pricing on User Dashboard.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  { key: 'fbFollowersPer1kBDT', label: '1K FB Followers Rate (৳)' },
+                  { key: 'fbLikesPer1kBDT', label: '1K Post Likes / Reactions (৳)' },
+                  { key: 'fbVideoViewsPer1kBDT', label: '1K Video Views Rate (৳)' },
+                  { key: 'groupPromoPerPostBDT', label: 'Group Promo / Post Rate (৳)' },
+                  { key: 'animationBaseBDT', label: 'Animation Video Base Fee (৳)' },
+                  { key: 'animationPerMinBDT', label: 'Animation Video Per Minute (৳)' },
+                ] as const
+              ).map((item) => (
+                <div key={item.key}>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {item.label}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={
+                      settings.packageRatesBDT?.[item.key] ??
+                      DEFAULT_SETTINGS.packageRatesBDT![item.key]
+                    }
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        packageRatesBDT: {
+                          ...(prev.packageRatesBDT || DEFAULT_SETTINGS.packageRatesBDT!),
+                          [item.key]: Number(e.target.value) || 0,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Active Payment Channels & Numbers */}
           <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/75 p-4">
             <h3 className="text-sm font-bold text-white">
@@ -1646,11 +2278,43 @@ export default function AdminPage() {
             </div>
           </div>
 
+          {/* Global Security & Login OTP Control */}
+          <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-slate-950/75 p-4">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+              <KeyRound className="h-4 w-4 text-emerald-400" />
+              <span>
+                {bi(
+                  'Client Login 2-Step Gmail OTP Control',
+                  'ইউজার লগইন ২-স্টেপ জিমেইল OTP নিয়ন্ত্রণ'
+                )}
+              </span>
+            </h3>
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-slate-200">
+              <input
+                type="checkbox"
+                checked={settings.requireUserLoginOtp !== false}
+                onChange={(e) =>
+                  setSettings((prev) => ({ ...prev, requireUserLoginOtp: e.target.checked }))
+                }
+                className="h-4 w-4 accent-emerald-600"
+              />
+              <span>
+                {bi(
+                  'Require Gmail OTP verification every time a client logs in (uncheck for password-only client login if any user faces Gmail delivery delays; Admin login & Signup always verify Gmail OTP)',
+                  'প্রতিবার ক্লায়েন্ট লগইনের সময় জিমেইল OTP চাইবে (কোনো ইউজারের জিমেইলে কোড পেতে সমস্যা হলে এটি আনচেক করে শুধু পাসওয়ার্ড দিয়ে লগইন চালু করতে পারবেন)'
+                )}
+              </span>
+            </label>
+          </div>
+
           {/* Agency Access & Social Contact Links */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Agency FB Page Access Link
+                {bi(
+                  'Agency FB Profile / Access Link (Replace anytime if ID restricted)',
+                  'এজেন্সি ফেসবুক প্রোফাইল / এক্সেস লিংক (আইডি নষ্ট হলে নতুন লিংক দিন)'
+                )}
               </label>
               <input
                 type="url"
@@ -1708,6 +2372,106 @@ export default function AdminPage() {
                 }
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
               />
+            </div>
+          </div>
+
+          {/* YouTube Video Tutorial Links for FAQ & Guide Page */}
+          <div className="space-y-3 rounded-xl border border-red-500/30 bg-slate-950/75 p-4">
+            <h3 className="text-sm font-bold text-white">
+              {bi(
+                'YouTube Video Tutorial Links (Shown on FAQ & Guide Page)',
+                'ইউটিউব ভিডিও টিউটোরিয়াল লিংকসমূহ (FAQ & Guide পেজে দেখা যাবে)'
+              )}
+            </h3>
+            <p className="text-xs text-slate-400">
+              {bi(
+                'Paste your YouTube tutorial links below—users clicking them on /faq will open the video directly on YouTube.',
+                'প্রতিটি সার্ভিসের জন্য ইউটিউব টিউটোরিয়াল লিংক দিন—FAQ & Guide পেজে ইউজাররা ক্লিক করে সরাসরি ইউটিউবে ভিডিও দেখতে পারবেন।'
+              )}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  { key: 'facebookBoost', label: 'Facebook Boost Video URL' },
+                  { key: 'youtubeBoost', label: 'YouTube Boost Video URL' },
+                  { key: 'tiktokBoost', label: 'TikTok Boost Video URL' },
+                  { key: 'fbFollowers', label: 'Followers / Likes / Views Guide URL' },
+                  { key: 'groupPromo', label: 'Group Promotion Guide URL' },
+                  { key: 'animationVideo', label: 'Animation & Reels Video Guide URL' },
+                ] as const
+              ).map((item) => (
+                <div key={item.key}>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {item.label}
+                  </label>
+                  <input
+                    type="url"
+                    value={settings.guideVideos?.[item.key] ?? ''}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        guideVideos: {
+                          ...(prev.guideVideos || DEFAULT_SETTINGS.guideVideos!),
+                          [item.key]: e.target.value,
+                        },
+                      }))
+                    }
+                    placeholder="https://youtube.com/watch?v=..."
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Admin Editable Legal Notice Banner (Bangla) & Audience Targeting Presets */}
+          <div id="notice" className="grid gap-4 rounded-xl border border-amber-500/35 bg-slate-950/75 p-4 lg:grid-cols-2">
+            <div className="space-y-2">
+              <h3 className="text-sm font-bold text-amber-300">
+                {bi(
+                  'Website Legal Notice Banner (Displayed in Bengali across Homepage, Order Form & Footer)',
+                  'ওয়েবসাইট নোটিশ / সতর্কবার্তা (হোমপেজ, অর্ডার ফর্ম ও ফুটারে প্রদর্শিত)'
+                )}
+              </h3>
+              <textarea
+                rows={4}
+                value={settings.disclaimerNotice ?? DEFAULT_SETTINGS.disclaimerNotice ?? ''}
+                onChange={(e) =>
+                  setSettings((prev) => ({ ...prev, disclaimerNotice: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs leading-relaxed text-white"
+              />
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold text-white">
+                {bi(
+                  'User Dashboard Audience Targeting Presets (Admin Editable)',
+                  'অডিয়েন্স টার্গেটিং অপশন (দেশ ও ক্যাটাগরি কন্ট্রোল)'
+                )}
+              </h3>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">
+                  Target Countries List (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={audienceCountriesInput}
+                  onChange={(e) => setAudienceCountriesInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">
+                  Audience Niche Keywords (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={audienceNichesInput}
+                  onChange={(e) => setAudienceNichesInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
             </div>
           </div>
 
@@ -1797,17 +2561,125 @@ export default function AdminPage() {
         </form>
       )}
 
-      {/* TAB 6: USER MANAGEMENT */}
+      {/* TAB 6: USER MANAGEMENT (WITH WALLET BALANCE & FULL USER CONTROL) */}
       {activeTab === 'users' && (
-        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/75">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+            <div>
+              <h2 className="text-sm font-bold text-white">
+                {bi(
+                  'Client & Reseller Control Center',
+                  'ইউজার ও ওয়ালেট ব্যালেন্স কন্ট্রোল সেন্টার'
+                )}
+              </h2>
+              <p className="text-xs text-slate-400">
+                {bi(
+                  'Add or deduct wallet balance directly (when clients send bKash/Nagad), toggle per-user Login OTP, inspect orders, or create new client accounts.',
+                  'যেকোনো ইউজারের ড্যাশবোর্ড ওয়ালেটে টাকা যোগ/বিয়োগ করুন, OTP অন/অফ করুন, অর্ডার দেখুন অথবা সরাসরি নতুন ক্লায়েন্ট অ্যাকাউন্ট তৈরি করুন।'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCreateUser((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>{showCreateUser ? 'Close Form' : '+ Create Client User'}</span>
+            </button>
+          </div>
+
+          {showCreateUser && (
+            <form
+              onSubmit={handleCreateUser}
+              className="grid gap-3 rounded-2xl border border-blue-500/35 bg-slate-900/90 p-5 sm:grid-cols-3"
+            >
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newUserName}
+                  onChange={(e) => setNewUserName(e.target.value)}
+                  placeholder="Client Name"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">Email *</label>
+                <input
+                  type="email"
+                  required
+                  value={newUserEmail}
+                  onChange={(e) => setNewUserEmail(e.target.value)}
+                  placeholder="client@gmail.com"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">Phone Number *</label>
+                <input
+                  type="tel"
+                  required
+                  value={newUserPhone}
+                  onChange={(e) => setNewUserPhone(e.target.value)}
+                  placeholder="+88017..."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">Password (min 6) *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  value={newUserPassword}
+                  onChange={(e) => setNewUserPassword(e.target.value)}
+                  placeholder="Initial password"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">Initial Wallet (BDT ৳)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={newUserWallet}
+                  onChange={(e) => setNewUserWallet(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div className="flex flex-col justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 pt-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={newUserTwoFactor}
+                    onChange={(e) => setNewUserTwoFactor(e.target.checked)}
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                  <span>Require Gmail OTP on login</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {creatingUser ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
+                  <span>Create Client Account</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/75">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[840px] text-left text-xs">
+            <table className="w-full min-w-[920px] text-left text-xs">
               <thead className="border-b border-slate-800 bg-slate-950/75 uppercase text-slate-400">
                 <tr>
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Email</th>
                   <th className="px-4 py-3">Phone</th>
-                  <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3">Role / 2FA</th>
                   <th className="px-4 py-3">Wallet</th>
                   <th className="px-4 py-3">Orders</th>
                   <th className="px-4 py-3">Total Spend</th>
@@ -1821,23 +2693,58 @@ export default function AdminPage() {
                     <td className="px-4 py-3 text-slate-300">{u.email}</td>
                     <td className="px-4 py-3 font-mono text-slate-300">{u.phone}</td>
                     <td className="px-4 py-3">
-                      <span className="uppercase text-blue-300">{u.role}</span>
-                      {(u.isReseller || u.role === 'reseller') && (
-                        <span className="ml-1.5 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200">
-                          {u.resellerDiscountPercent || settings.resellerDefaultDiscountPercent || 15}%
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="uppercase text-blue-300">{u.role}</span>
+                        {(u.isReseller || u.role === 'reseller') && (
+                          <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200">
+                            {u.resellerDiscountPercent || settings.resellerDefaultDiscountPercent || 15}%
+                          </span>
+                        )}
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            u.twoFactorEnabled !== false
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : 'bg-amber-500/15 text-amber-300'
+                          }`}
+                        >
+                          {u.twoFactorEnabled !== false ? 'OTP ON' : 'OTP OFF'}
                         </span>
-                      )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 font-bold text-cyan-300">
                       ৳{(u.walletBalanceBDT ?? 0).toLocaleString()}
                     </td>
-                    <td className="px-4 py-3 text-white">{u.orderCount}</td>
+                    <td className="px-4 py-3 text-white">
+                      <button
+                        type="button"
+                        onClick={() => setViewingUserOrders(u)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/10 px-2.5 py-1 text-xs font-semibold text-blue-300 hover:bg-blue-500/20"
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span>View Orders ({u.orderCount})</span>
+                      </button>
+                    </td>
                     <td className="px-4 py-3 font-semibold text-emerald-400">
                       ৳{u.totalSpentBDT.toLocaleString()}
                     </td>
                     <td className="px-4 py-3">
                       {u.role !== 'admin' && (
                         <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openManageUserModal(u)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500"
+                          >
+                            <SlidersHorizontal className="h-3 w-3" />
+                            <span>Wallet / Control</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setViewingUserOrders(u)}
+                            className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-semibold text-slate-200 hover:border-blue-500"
+                          >
+                            Orders
+                          </button>
                           <button
                             type="button"
                             onClick={() => void handleToggleReseller(u)}
@@ -1870,6 +2777,7 @@ export default function AdminPage() {
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}
@@ -1972,6 +2880,386 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* ADMIN MODAL 1: VIEW ALL ORDERS FOR A SPECIFIC USER */}
+      {viewingUserOrders && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="text-lg font-bold text-white">
+                  Orders by {viewingUserOrders.name}
+                </h3>
+                <p className="text-xs text-slate-400">
+                  {viewingUserOrders.email} · {viewingUserOrders.phone} · Wallet: ৳
+                  {(viewingUserOrders.walletBalanceBDT ?? 0).toLocaleString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingUserOrders(null)}
+                className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {orders.filter((o) => {
+                const ownerId =
+                  typeof o.userId === 'object' && o.userId ? o.userId._id : String(o.userId);
+                return ownerId === viewingUserOrders._id;
+              }).length === 0 ? (
+                <p className="py-10 text-center text-sm text-slate-500">
+                  This user has not submitted any orders yet.
+                </p>
+              ) : (
+                orders
+                  .filter((o) => {
+                    const ownerId =
+                      typeof o.userId === 'object' && o.userId ? o.userId._id : String(o.userId);
+                    return ownerId === viewingUserOrders._id;
+                  })
+                  .map((ord) => (
+                    <div
+                      key={ord._id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 p-4"
+                    >
+                      <div className="space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <code className="font-mono font-bold text-white">{ord.orderId}</code>
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-blue-300">
+                            {ord.platform} · {ord.serviceType}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_BADGE[ord.status]}`}
+                          >
+                            {ord.status}
+                          </span>
+                        </div>
+                        <div className="text-slate-300">
+                          ৳{ord.totalBDT.toLocaleString()} · {ord.paymentMethod} (TrxID:{' '}
+                          <span className="font-mono text-amber-300">{ord.trxId}</span>)
+                        </div>
+                        <div className="max-w-lg truncate text-slate-400">{ord.postUrl}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedOrderForCopy(ord);
+                          setViewingUserOrders(null);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Details &amp; Copy</span>
+                      </button>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN MODAL 2: FULL ORDER DETAILS & ONE-CLICK ADMIN COPY */}
+      {selectedOrderForCopy && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-blue-500/40 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-blue-400">
+                  Admin-Only Order Inspection
+                </span>
+                <h3 className="mt-1 font-mono text-lg font-bold text-white">
+                  {selectedOrderForCopy.orderId} · {selectedOrderForCopy.platform}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyFullOrder(selectedOrderForCopy)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                >
+                  {copiedOrderDetails ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedOrderDetails ? 'Copied Full Details!' : 'Copy Full Details'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderForCopy(null)}
+                  className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <pre className="mt-4 whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
+              {formatFullOrderCopyText(selectedOrderForCopy)}
+            </pre>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN MODAL 3: USER WALLET & FULL PROFILE/OTP CONTROL */}
+      {managingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-emerald-500/40 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                  User Wallet &amp; Dashboard Control
+                </span>
+                <h3 className="mt-1 text-lg font-bold text-white">{managingUser.name}</h3>
+                <p className="text-xs text-slate-400">
+                  {managingUser.email} · {managingUser.phone}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManagingUser(null)}
+                className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Section 0: Pending Wallet Requests from this User */}
+            {deposits.some((d) => {
+              const uid = typeof d.userId === 'object' && d.userId ? d.userId._id : String(d.userId);
+              return uid === managingUser._id && d.status === 'Pending';
+            }) && (
+              <div className="mt-4 space-y-2 rounded-xl border border-cyan-500/40 bg-cyan-950/30 p-3.5">
+                <span className="block text-xs font-bold uppercase tracking-wider text-cyan-300">
+                  {bi(
+                    'Pending Money Requests from this User',
+                    'এই ইউজারের অপেক্ষমান টাকা অ্যাডের রিকোয়েস্ট'
+                  )}
+                </span>
+                {deposits
+                  .filter((d) => {
+                    const uid =
+                      typeof d.userId === 'object' && d.userId ? d.userId._id : String(d.userId);
+                    return uid === managingUser._id && d.status === 'Pending';
+                  })
+                  .map((tx) => (
+                    <div
+                      key={tx._id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/30 bg-slate-950 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-white">
+                          ৳{tx.amountBDT.toLocaleString()} via {tx.paymentMethod}
+                        </p>
+                        <p className="font-mono text-[11px] text-amber-300">
+                          TrxID: {tx.trxId} ({tx.senderNumber})
+                        </p>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          disabled={reviewingTxId === tx._id}
+                          onClick={() => void handleReviewDeposit(tx, 'Approved')}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-500"
+                        >
+                          {bi(`Approve +৳${tx.amountBDT}`, `অ্যাপ্রুভ +৳${tx.amountBDT}`)}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reviewingTxId === tx._id}
+                          onClick={() => void handleReviewDeposit(tx, 'Rejected')}
+                          className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-300"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            {/* Section 1: Add or Deduct Wallet Balance */}
+            <div className="mt-5 space-y-3 rounded-xl border border-emerald-500/30 bg-slate-950 p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                  Current User Wallet Balance
+                </span>
+                <span className="text-xl font-extrabold text-emerald-400">
+                  ৳{(managingUser.walletBalanceBDT ?? 0).toLocaleString()}
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-slate-300">Amount (BDT ৳)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={walletAdjustAmount}
+                    onChange={(e) => setWalletAdjustAmount(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-bold text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-slate-300">Source / Payment Method</label>
+                  <select
+                    value={walletAdjustMethod}
+                    onChange={(e) => setWalletAdjustMethod(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="bKash / Admin Credit">bKash Received</option>
+                    <option value="Nagad / Admin Credit">Nagad Received</option>
+                    <option value="Rocket / Admin Credit">Rocket Received</option>
+                    <option value="Binance Pay / Admin Credit">Binance Pay Received</option>
+                    <option value="Admin Adjustment">Admin Manual Adjustment</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">
+                  Note / TrxID Reference (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={walletAdjustNote}
+                  onChange={(e) => setWalletAdjustNote(e.target.value)}
+                  placeholder="e.g. bKash cash-in from 017..., TrxID: ..."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={walletAdjustLoading}
+                  onClick={() => void handleWalletAdjust('add')}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>+ Add Money to User Wallet</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={walletAdjustLoading}
+                  onClick={() => void handleWalletAdjust('deduct')}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+                >
+                  <Minus className="h-4 w-4" />
+                  <span>- Deduct Balance</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Section 2: Edit Profile & Per-User OTP Toggle */}
+            <form
+              onSubmit={handleSaveManagedUser}
+              className="mt-4 space-y-3 rounded-xl border border-slate-800 bg-slate-950 p-4"
+            >
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                Profile &amp; Gmail OTP Security Settings
+              </h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-slate-300">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editUserName}
+                    onChange={(e) => setEditUserName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-slate-300">Phone Number</label>
+                  <input
+                    type="text"
+                    required
+                    value={editUserPhone}
+                    onChange={(e) => setEditUserPhone(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={editUserTwoFactor}
+                  onChange={(e) => setEditUserTwoFactor(e.target.checked)}
+                  className="h-4 w-4 accent-blue-600"
+                />
+                <span>Require 2-Step Gmail OTP when this user logs in</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={editUserEmailVerified}
+                  onChange={(e) => setEditUserEmailVerified(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600"
+                />
+                <span>Email Verified</span>
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = managingUser;
+                      setManagingUser(null);
+                      setViewingUserOrders(target);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-500/20"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>Orders ({managingUser.orderCount})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = managingUser;
+                      setManagingUser(null);
+                      setActiveTab('inbox');
+                      void handleOpenThread(target._id);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-blue-500"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" />
+                    <span>Open Chat</span>
+                  </button>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingManagedUser}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{savingManagedUser ? 'Saving...' : 'Save User Changes'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function AdminPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[60vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-blue-500" />
+        </div>
+      }
+    >
+      <AdminControlContent />
+    </Suspense>
   );
 }

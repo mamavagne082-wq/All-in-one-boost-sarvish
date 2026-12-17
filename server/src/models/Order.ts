@@ -6,6 +6,7 @@ export type Platform =
   | 'TikTok Boost'
   | 'FB Followers'
   | 'Group Promotion'
+  | 'Animation Video'
   | 'Combo Packages';
 
 export type CampaignObjective =
@@ -13,7 +14,20 @@ export type CampaignObjective =
   | 'Post Engagement'
   | 'Reach/Impressions'
   | 'Video Views'
-  | 'Lead/Job Offer Promotion';
+  | 'Lead/Job Offer Promotion'
+  | 'Follower & Engagement Growth'
+  | 'Animation Video Production';
+
+export type EngagementType = 'Followers' | 'Likes/Reactions' | 'Video Views';
+
+export interface IAnimationSpec {
+  videoStyle: string;
+  videoCategory: string;
+  durationMinutes: number;
+  scriptNotes: string;
+  deliverableUrl: string;
+  deliveredAt?: Date;
+}
 
 export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket' | 'Binance Pay' | 'Wallet';
 
@@ -76,6 +90,9 @@ export interface IOrder extends Document {
   comboPackageId?: string;
   objective: CampaignObjective;
   postUrl: string;
+  quantity?: number;
+  engagementType?: EngagementType;
+  animationSpec?: IAnimationSpec;
   targeting: ITargeting;
   budgetUSD: number;
   baseBDT: number;
@@ -140,6 +157,7 @@ const OrderSchema = new Schema<IOrder>(
         'TikTok Boost',
         'FB Followers',
         'Group Promotion',
+        'Animation Video',
         'Combo Packages',
       ],
       required: true,
@@ -161,15 +179,18 @@ const OrderSchema = new Schema<IOrder>(
         'Reach/Impressions',
         'Video Views',
         'Lead/Job Offer Promotion',
+        'Follower & Engagement Growth',
+        'Animation Video Production',
       ],
       required: true,
     },
     postUrl: {
       type: String,
-      required: [true, 'Target URL is required'],
+      default: 'https://am-boost-service.local/animation-order',
       trim: true,
       validate: {
         validator: (value: string) => {
+          if (!value) return true;
           try {
             const parsed = new URL(value);
             return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -179,6 +200,25 @@ const OrderSchema = new Schema<IOrder>(
         },
         message: 'Please provide a valid http/https URL',
       },
+    },
+    quantity: {
+      type: Number,
+      min: 1,
+    },
+    engagementType: {
+      type: String,
+      enum: ['Followers', 'Likes/Reactions', 'Video Views'],
+    },
+    animationSpec: {
+      type: {
+        videoStyle: { type: String, default: '2D Cartoon Animation', trim: true },
+        videoCategory: { type: String, default: 'Facebook Reels', trim: true },
+        durationMinutes: { type: Number, default: 1, min: 0.5, max: 30 },
+        scriptNotes: { type: String, default: '', trim: true, maxlength: 3000 },
+        deliverableUrl: { type: String, default: '', trim: true },
+        deliveredAt: { type: Date },
+      },
+      required: false,
     },
     targeting: {
       country: {

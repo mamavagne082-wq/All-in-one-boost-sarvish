@@ -25,6 +25,14 @@ export interface ISettings extends Document {
     fbFollowersPer1kUSD: number;
     groupPromoPerPostUSD: number;
   };
+  packageRatesBDT: {
+    fbFollowersPer1kBDT: number;
+    fbLikesPer1kBDT: number;
+    fbVideoViewsPer1kBDT: number;
+    groupPromoPerPostBDT: number;
+    animationBaseBDT: number;
+    animationPerMinBDT: number;
+  };
   comboPackages: IComboPackage[];
   agencyFbLink: string;
   paymentAccounts: {
@@ -54,6 +62,20 @@ export interface ISettings extends Document {
     telegram: string;
     whatsapp: string;
   };
+  guideVideos: {
+    facebookBoost: string;
+    youtubeBoost: string;
+    tiktokBoost: string;
+    fbFollowers: string;
+    groupPromo: string;
+    animationVideo: string;
+  };
+  disclaimerNotice: string;
+  audienceConfig: {
+    countries: string[];
+    niches: string[];
+  };
+  requireUserLoginOtp: boolean;
   updatedAt: Date;
 }
 
@@ -120,6 +142,14 @@ const SettingsSchema = new Schema<ISettings>(
       fbFollowersPer1kUSD: { type: Number, default: 7, min: 1 },
       groupPromoPerPostUSD: { type: Number, default: 4, min: 1 },
     },
+    packageRatesBDT: {
+      fbFollowersPer1kBDT: { type: Number, default: 150, min: 1 },
+      fbLikesPer1kBDT: { type: Number, default: 90, min: 1 },
+      fbVideoViewsPer1kBDT: { type: Number, default: 70, min: 1 },
+      groupPromoPerPostBDT: { type: Number, default: 120, min: 1 },
+      animationBaseBDT: { type: Number, default: 300, min: 0 },
+      animationPerMinBDT: { type: Number, default: 250, min: 1 },
+    },
     comboPackages: {
       type: [ComboPackageSchema],
       default: [],
@@ -170,6 +200,48 @@ const SettingsSchema = new Schema<ISettings>(
       telegram: { type: String, default: 'https://t.me/amboostservice' },
       whatsapp: { type: String, default: 'https://wa.me/8801700000001' },
     },
+    guideVideos: {
+      facebookBoost: { type: String, default: '' },
+      youtubeBoost: { type: String, default: '' },
+      tiktokBoost: { type: String, default: '' },
+      fbFollowers: { type: String, default: '' },
+      groupPromo: { type: String, default: '' },
+      animationVideo: { type: String, default: '' },
+    },
+    disclaimerNotice: {
+      type: String,
+      default:
+        'বিজ্ঞপ্তি: AM Boost Service (এএম বুস্ট সার্ভিস) একটি পেইড প্রমোশন ও অ্যাডভার্টাইজিং এজেন্সি। আপনারা এখান থেকে যেকোনো বুস্ট বা প্রমোশন করে নিতে পারবেন, তবে আপনারা যদি কোনো ইল্লিগাল জিনিস বা পোস্ট বুস্ট করেন এবং তার কারণে যদি কোনো আইনি জটিলতা, পুলিশি কেস বা যেকোনো ধরনের সমস্যা হয়—তার জন্য AM Boost Service কর্তৃপক্ষ কোনোভাবেই দায়ী থাকবে না। বুস্ট করা কনটেন্টের সম্পূর্ণ দায়ভার ক্লায়েন্টের।',
+    },
+    audienceConfig: {
+      countries: {
+        type: [String],
+        default: [
+          'Bangladesh',
+          'United Arab Emirates',
+          'Saudi Arabia',
+          'Malaysia',
+          'United Kingdom',
+          'United States',
+          'India',
+        ],
+      },
+      niches: {
+        type: [String],
+        default: [
+          'Job Seekers',
+          'Online Shoppers',
+          'Students',
+          'Business Owners',
+          'Freelancers',
+          'Real Estate & Property',
+        ],
+      },
+    },
+    requireUserLoginOtp: {
+      type: Boolean,
+      default: true,
+    },
     updatedAt: {
       type: Date,
       default: Date.now,
@@ -197,6 +269,14 @@ export const DEFAULT_SETTINGS_DATA = {
     tiktokBoostPer1kUSD: 4,
     fbFollowersPer1kUSD: 7,
     groupPromoPerPostUSD: 4,
+  },
+  packageRatesBDT: {
+    fbFollowersPer1kBDT: 150,
+    fbLikesPer1kBDT: 90,
+    fbVideoViewsPer1kBDT: 70,
+    groupPromoPerPostBDT: 120,
+    animationBaseBDT: 300,
+    animationPerMinBDT: 250,
   },
   comboPackages: [
     {
@@ -253,4 +333,34 @@ export const DEFAULT_SETTINGS_DATA = {
     telegram: 'https://t.me/amboostservice',
     whatsapp: 'https://wa.me/8801700000001',
   },
+  guideVideos: {
+    facebookBoost: '',
+    youtubeBoost: '',
+    tiktokBoost: '',
+    fbFollowers: '',
+    groupPromo: '',
+    animationVideo: '',
+  },
+  disclaimerNotice:
+    'বিজ্ঞপ্তি: AM Boost Service (এএম বুস্ট সার্ভিস) একটি পেইড প্রমোশন ও অ্যাডভার্টাইজিং এজেন্সি। আপনারা এখান থেকে যেকোনো বুস্ট বা প্রমোশন করে নিতে পারবেন, তবে আপনারা যদি কোনো ইল্লিগাল জিনিস বা পোস্ট বুস্ট করেন এবং তার কারণে যদি কোনো আইনি জটিলতা, পুলিশি কেস বা যেকোনো ধরনের সমস্যা হয়—তার জন্য AM Boost Service কর্তৃপক্ষ কোনোভাবেই দায়ী থাকবে না। বুস্ট করা কনটেন্টের সম্পূর্ণ দায়ভার ক্লায়েন্টের।',
+  audienceConfig: {
+    countries: [
+      'Bangladesh',
+      'United Arab Emirates',
+      'Saudi Arabia',
+      'Malaysia',
+      'United Kingdom',
+      'United States',
+      'India',
+    ],
+    niches: [
+      'Job Seekers',
+      'Online Shoppers',
+      'Students',
+      'Business Owners',
+      'Freelancers',
+      'Real Estate & Property',
+    ],
+  },
+  requireUserLoginOtp: true,
 };

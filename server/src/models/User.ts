@@ -12,6 +12,8 @@ export interface IUser extends Document {
   resellerDiscountPercent: number;
   isBanned: boolean;
   walletBalanceBDT: number;
+  emailVerified: boolean;
+  twoFactorEnabled: boolean;
   createdAt: Date;
 }
 
@@ -67,6 +69,14 @@ const UserSchema = new Schema<IUser>(
       type: Number,
       default: 0,
       min: 0,
+    },
+    emailVerified: {
+      type: Boolean,
+      default: true,
+    },
+    twoFactorEnabled: {
+      type: Boolean,
+      default: true,
     },
     createdAt: {
       type: Date,

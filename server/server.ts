@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import bodyParser from 'body-parser';
 import cors from 'cors';
@@ -14,8 +16,10 @@ import {
 } from './src/middleware/auth';
 import { Message } from './src/models/Message';
 import { Notification } from './src/models/Notification';
+import { IOtpCode, OtpCode, OtpPurpose } from './src/models/OtpCode';
 import {
   CampaignObjective,
+  EngagementType,
   IMetrics,
   IPerformancePoint,
   Order,
@@ -34,6 +38,14 @@ import {
   computeDerivedMetrics,
   fetchMetaCampaignInsights,
 } from './src/services/metaMarketingApi';
+import {
+  generateNumericOtp,
+  getOtpExpiryMinutes,
+  hashOtpCode,
+  isGmailConfigured,
+  maskEmailAddress,
+  sendOtpViaGmail,
+} from './src/services/gmailOtpMailer';
 import { sendTelegramAdminAlert } from './src/services/telegramBot';
 
 dotenv.config();
@@ -47,6 +59,7 @@ const ALLOWED_PLATFORMS: readonly Platform[] = [
   'TikTok Boost',
   'FB Followers',
   'Group Promotion',
+  'Animation Video',
   'Combo Packages',
 ];
 
@@ -56,6 +69,14 @@ const ALLOWED_OBJECTIVES: readonly CampaignObjective[] = [
   'Reach/Impressions',
   'Video Views',
   'Lead/Job Offer Promotion',
+  'Follower & Engagement Growth',
+  'Animation Video Production',
+];
+
+const ALLOWED_ENGAGEMENT_TYPES: readonly EngagementType[] = [
+  'Followers',
+  'Likes/Reactions',
+  'Video Views',
 ];
 
 const ALLOWED_PAYMENTS: readonly PaymentMethod[] = [
@@ -82,13 +103,18 @@ const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:3000')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+function isLocalDevOrigin(origin: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+}
+
 app.use(
   cors({
     origin: (origin, callback) => {
       if (
         !origin ||
         allowedOrigins.includes('*') ||
-        allowedOrigins.includes(origin)
+        allowedOrigins.includes(origin) ||
+        isLocalDevOrigin(origin)
       ) {
         callback(null, true);
         return;
@@ -100,8 +126,12 @@ app.use(
   })
 );
 
-app.use(bodyParser.json({ limit: '1mb' }));
-app.use(bodyParser.urlencoded({ extended: true }));
+app.use(bodyParser.json({ limit: '35mb' }));
+app.use(bodyParser.urlencoded({ extended: true, limit: '35mb' }));
+
+const UPLOADS_VIDEO_DIR = path.resolve(process.cwd(), 'uploads', 'videos');
+fs.mkdirSync(UPLOADS_VIDEO_DIR, { recursive: true });
+app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
 function generateOrderId(): string {
   const token = crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -147,6 +177,25 @@ function computeOrderPricing(
   const totalBDT = Math.max(1, afterReseller - discountBDT);
 
   return { baseBDT, feeBDT, vatBDT, resellerDiscountBDT, discountBDT, totalBDT };
+}
+
+function computeFixedPackagePricing(
+  fixedBaseBDT: number,
+  promoDiscountPercent = 0,
+  resellerDiscountPercent = 0
+) {
+  const baseBDT = Math.max(1, Math.round(fixedBaseBDT));
+  const resellerDiscountBDT =
+    resellerDiscountPercent > 0
+      ? Math.round(baseBDT * (resellerDiscountPercent / 100))
+      : 0;
+  const afterReseller = Math.max(1, baseBDT - resellerDiscountBDT);
+  const discountBDT =
+    promoDiscountPercent > 0
+      ? Math.round(afterReseller * (promoDiscountPercent / 100))
+      : 0;
+  const totalBDT = Math.max(1, afterReseller - discountBDT);
+  return { baseBDT, feeBDT: 0, vatBDT: 0, resellerDiscountBDT, discountBDT, totalBDT };
 }
 
 function appendPerformancePoint(
@@ -221,7 +270,32 @@ async function getOrSeedSettings() {
     const created = await Settings.create(DEFAULT_SETTINGS_DATA);
     settings = created.toObject();
   }
-  return settings;
+  return {
+    ...DEFAULT_SETTINGS_DATA,
+    ...settings,
+    packageRatesBDT: {
+      ...DEFAULT_SETTINGS_DATA.packageRatesBDT,
+      ...(settings.packageRatesBDT || {}),
+    },
+    guideVideos: {
+      ...DEFAULT_SETTINGS_DATA.guideVideos,
+      ...(settings.guideVideos || {}),
+    },
+    disclaimerNotice:
+      settings.disclaimerNotice?.trim() || DEFAULT_SETTINGS_DATA.disclaimerNotice,
+    audienceConfig: {
+      countries:
+        Array.isArray(settings.audienceConfig?.countries) &&
+        settings.audienceConfig.countries.length > 0
+          ? settings.audienceConfig.countries
+          : DEFAULT_SETTINGS_DATA.audienceConfig.countries,
+      niches:
+        Array.isArray(settings.audienceConfig?.niches) &&
+        settings.audienceConfig.niches.length > 0
+          ? settings.audienceConfig.niches
+          : DEFAULT_SETTINGS_DATA.audienceConfig.niches,
+    },
+  };
 }
 
 async function seedDefaultAdminIfMissing(): Promise<void> {
@@ -255,10 +329,153 @@ app.get('/api/health', (_req, res: Response) => {
 });
 
 // ========================
-// AUTHENTICATION ENDPOINTS
+// AUTHENTICATION ENDPOINTS (WITH GMAIL 2-STEP OTP)
 // ========================
+function formatAuthUser(user: {
+  _id: unknown;
+  name: string;
+  email: string;
+  phone: string;
+  role: string;
+  isReseller?: boolean;
+  resellerDiscountPercent?: number;
+  walletBalanceBDT?: number;
+  emailVerified?: boolean;
+  twoFactorEnabled?: boolean;
+  createdAt?: Date;
+}) {
+  return {
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    isReseller: user.isReseller ?? false,
+    resellerDiscountPercent: user.resellerDiscountPercent ?? 0,
+    walletBalanceBDT: user.walletBalanceBDT ?? 0,
+    emailVerified: user.emailVerified ?? true,
+    twoFactorEnabled: user.twoFactorEnabled ?? true,
+    createdAt: user.createdAt,
+  };
+}
+
+async function issueAndDeliverOtp(params: {
+  email: string;
+  purpose: OtpPurpose;
+  recipientName?: string;
+  userId?: string;
+  pendingUser?: {
+    name: string;
+    email: string;
+    phone: string;
+    passwordHash: string;
+  };
+}) {
+  const cleanEmail = params.email.trim().toLowerCase();
+  const otp = generateNumericOtp();
+  const expiryMinutes = getOtpExpiryMinutes();
+  const expiresAt = new Date(Date.now() + expiryMinutes * 60 * 1000);
+  const codeHash = hashOtpCode(cleanEmail, params.purpose, otp);
+
+  await OtpCode.deleteMany({ email: cleanEmail, purpose: params.purpose });
+  const record = await OtpCode.create({
+    email: cleanEmail,
+    purpose: params.purpose,
+    codeHash,
+    userId: params.userId,
+    pendingUser: params.pendingUser,
+    attempts: 0,
+    lastSentAt: new Date(),
+    expiresAt,
+  });
+
+  let delivery;
+  try {
+    delivery = await sendOtpViaGmail({
+      toEmail: cleanEmail,
+      otp,
+      purpose: params.purpose,
+      recipientName: params.recipientName,
+    });
+  } catch (err) {
+    await record.deleteOne().catch(() => {});
+    throw err;
+  }
+
+  return {
+    otpSessionId: String(record._id),
+    maskedEmail: maskEmailAddress(cleanEmail),
+    expiresInSeconds: expiryMinutes * 60,
+    deliveryMode: delivery.deliveryMode,
+  };
+}
+
+async function verifyOtpSessionRecord(
+  otpSessionId: string,
+  otpInput: string,
+  expectedPurpose: OtpPurpose
+): Promise<{ ok: true; record: IOtpCode } | { ok: false; status: number; message: string }> {
+  if (!mongoose.Types.ObjectId.isValid(otpSessionId)) {
+    return { ok: false, status: 400, message: 'Invalid OTP session ID.' };
+  }
+
+  const record = await OtpCode.findById(otpSessionId);
+  if (!record || record.purpose !== expectedPurpose) {
+    return {
+      ok: false,
+      status: 404,
+      message: 'OTP session expired or not found. Please request a new code.',
+    };
+  }
+
+  if (record.expiresAt.getTime() < Date.now()) {
+    await record.deleteOne();
+    return { ok: false, status: 410, message: 'OTP code has expired. Please request a new one.' };
+  }
+
+  if (record.attempts >= 5) {
+    await record.deleteOne();
+    return {
+      ok: false,
+      status: 429,
+      message: 'Too many invalid OTP attempts. Please request a new verification code.',
+    };
+  }
+
+  const cleanOtp = otpInput.replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    return { ok: false, status: 400, message: 'Please enter the 6-digit numeric OTP code.' };
+  }
+
+  const expectedHash = hashOtpCode(record.email, expectedPurpose, cleanOtp);
+  const actualBuf = Buffer.from(record.codeHash, 'hex');
+  const candidateBuf = Buffer.from(expectedHash, 'hex');
+  const matches =
+    actualBuf.length === candidateBuf.length && crypto.timingSafeEqual(actualBuf, candidateBuf);
+
+  if (!matches) {
+    record.attempts += 1;
+    await record.save();
+    return {
+      ok: false,
+      status: 401,
+      message: `Invalid OTP code (${Math.max(0, 5 - record.attempts)} attempts left).`,
+    };
+  }
+
+  return { ok: true, record };
+}
+
+app.get('/api/auth/otp-status', (_req, res: Response) => {
+  res.json({
+    success: true,
+    gmailConfigured: isGmailConfigured(),
+    expiryMinutes: getOtpExpiryMinutes(),
+  });
+});
+
 app.post(
-  '/api/auth/signup',
+  '/api/auth/signup/request-otp',
   requireDatabase,
   async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
@@ -268,8 +485,8 @@ app.post(
         res.status(400).json({ success: false, message: 'Full name (min 2 chars) is required.' });
         return;
       }
-      if (!email || typeof email !== 'string' || !email.includes('@')) {
-        res.status(400).json({ success: false, message: 'Valid email address is required.' });
+      if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        res.status(400).json({ success: false, message: 'Valid Gmail / email address is required.' });
         return;
       }
       if (!phone || typeof phone !== 'string' || phone.trim().length < 6) {
@@ -287,11 +504,122 @@ app.post(
       const cleanEmail = email.trim().toLowerCase();
       const cleanPhone = phone.trim();
 
+      const existingEmail = await User.findOne({ email: cleanEmail }).lean();
+      if (existingEmail) {
+        res.status(409).json({
+          success: false,
+          message:
+            'This email is already registered. Please log in instead or enter a different Gmail address.',
+        });
+        return;
+      }
+
+      const existingPhone = await User.findOne({ phone: cleanPhone }).lean();
+      if (existingPhone) {
+        res.status(409).json({
+          success: false,
+          message:
+            'This phone number is already registered with another account. Please use a new phone number or log in.',
+        });
+        return;
+      }
+
+      const passwordHash = await bcrypt.hash(password, 10);
+      const otpResult = await issueAndDeliverOtp({
+        email: cleanEmail,
+        purpose: 'signup',
+        recipientName: name.trim(),
+        pendingUser: {
+          name: name.trim(),
+          email: cleanEmail,
+          phone: cleanPhone,
+          passwordHash,
+        },
+      });
+
+      res.json({
+        success: true,
+        ...otpResult,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/signup/resend-otp',
+  requireDatabase,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { otpSessionId } = req.body ?? {};
+      if (!otpSessionId || !mongoose.Types.ObjectId.isValid(String(otpSessionId))) {
+        res.status(400).json({ success: false, message: 'Invalid OTP session ID.' });
+        return;
+      }
+
+      const existing = await OtpCode.findById(otpSessionId);
+      if (!existing || existing.purpose !== 'signup' || !existing.pendingUser) {
+        res.status(404).json({
+          success: false,
+          message: 'Sign up session expired. Please submit your details again.',
+        });
+        return;
+      }
+
+      const elapsedMs = Date.now() - existing.lastSentAt.getTime();
+      if (elapsedMs < 25000) {
+        const waitSec = Math.ceil((25000 - elapsedMs) / 1000);
+        res.status(429).json({
+          success: false,
+          message: `Please wait ${waitSec}s before requesting another OTP.`,
+        });
+        return;
+      }
+
+      const otpResult = await issueAndDeliverOtp({
+        email: existing.pendingUser.email,
+        purpose: 'signup',
+        recipientName: existing.pendingUser.name,
+        pendingUser: existing.pendingUser,
+      });
+
+      res.json({ success: true, ...otpResult });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/signup/verify-otp',
+  requireDatabase,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { otpSessionId, otp } = req.body ?? {};
+      const check = await verifyOtpSessionRecord(
+        String(otpSessionId || ''),
+        String(otp || ''),
+        'signup'
+      );
+
+      if (!check.ok) {
+        res.status(check.status).json({ success: false, message: check.message });
+        return;
+      }
+
+      const pending = check.record.pendingUser;
+      if (!pending) {
+        res.status(400).json({ success: false, message: 'Invalid sign up OTP session.' });
+        return;
+      }
+
       const duplicate = await User.findOne({
-        $or: [{ email: cleanEmail }, { phone: cleanPhone }],
+        $or: [{ email: pending.email }, { phone: pending.phone }],
       }).lean();
 
       if (duplicate) {
+        await check.record.deleteOne();
         res.status(409).json({
           success: false,
           message: 'An account with this email or phone number already exists.',
@@ -299,15 +627,18 @@ app.post(
         return;
       }
 
-      const hashedPassword = await bcrypt.hash(password, 10);
       const user = await User.create({
-        name: name.trim(),
-        email: cleanEmail,
-        phone: cleanPhone,
-        password: hashedPassword,
+        name: pending.name,
+        email: pending.email,
+        phone: pending.phone,
+        password: pending.passwordHash,
         role: 'user',
         walletBalanceBDT: 0,
+        emailVerified: true,
+        twoFactorEnabled: true,
       });
+
+      await check.record.deleteOne();
 
       const token = signAuthToken({
         userId: String(user._id),
@@ -318,19 +649,22 @@ app.post(
       res.status(201).json({
         success: true,
         token,
-        user: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-          role: user.role,
-          walletBalanceBDT: user.walletBalanceBDT,
-          createdAt: user.createdAt,
-        },
+        user: formatAuthUser(user),
       });
     } catch (err) {
       next(err);
     }
+  }
+);
+
+app.post(
+  '/api/auth/signup',
+  requireDatabase,
+  async (_req: AuthenticatedRequest, res: Response) => {
+    res.status(400).json({
+      success: false,
+      message: 'Gmail OTP verification is required before completing sign up.',
+    });
   }
 );
 
@@ -376,6 +710,128 @@ app.post(
         return;
       }
 
+      // 2-Step Verification: Admin always requires Gmail OTP; client login respects global & per-user 2FA setting
+      const globalSettings = await getOrSeedSettings();
+      const shouldRequireOtp =
+        user.role === 'admin' ||
+        (globalSettings.requireUserLoginOtp !== false && user.twoFactorEnabled !== false);
+
+      if (shouldRequireOtp) {
+        const otpResult = await issueAndDeliverOtp({
+          email: user.email,
+          purpose: 'login',
+          recipientName: user.name,
+          userId: String(user._id),
+        });
+
+        res.json({
+          success: true,
+          requiresOtp: true,
+          ...otpResult,
+        });
+        return;
+      }
+
+      const token = signAuthToken({
+        userId: String(user._id),
+        role: user.role,
+        name: user.name,
+      });
+
+      res.json({
+        success: true,
+        requiresOtp: false,
+        token,
+        user: formatAuthUser(user),
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/login/resend-otp',
+  requireDatabase,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { otpSessionId } = req.body ?? {};
+      if (!otpSessionId || !mongoose.Types.ObjectId.isValid(String(otpSessionId))) {
+        res.status(400).json({ success: false, message: 'Invalid OTP session ID.' });
+        return;
+      }
+
+      const existing = await OtpCode.findById(otpSessionId);
+      if (!existing || existing.purpose !== 'login' || !existing.userId) {
+        res.status(404).json({
+          success: false,
+          message: 'Login verification session expired. Please enter your password again.',
+        });
+        return;
+      }
+
+      const elapsedMs = Date.now() - existing.lastSentAt.getTime();
+      if (elapsedMs < 25000) {
+        const waitSec = Math.ceil((25000 - elapsedMs) / 1000);
+        res.status(429).json({
+          success: false,
+          message: `Please wait ${waitSec}s before requesting another OTP.`,
+        });
+        return;
+      }
+
+      const user = await User.findById(existing.userId);
+      if (!user || user.isBanned) {
+        res.status(403).json({ success: false, message: 'Account unavailable.' });
+        return;
+      }
+
+      const otpResult = await issueAndDeliverOtp({
+        email: user.email,
+        purpose: 'login',
+        recipientName: user.name,
+        userId: String(user._id),
+      });
+
+      res.json({ success: true, ...otpResult });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/login/verify-otp',
+  requireDatabase,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { otpSessionId, otp } = req.body ?? {};
+      const check = await verifyOtpSessionRecord(
+        String(otpSessionId || ''),
+        String(otp || ''),
+        'login'
+      );
+
+      if (!check.ok) {
+        res.status(check.status).json({ success: false, message: check.message });
+        return;
+      }
+
+      const user = await User.findById(check.record.userId);
+      if (!user) {
+        res.status(404).json({ success: false, message: 'User account no longer exists.' });
+        return;
+      }
+      if (user.isBanned) {
+        res.status(403).json({
+          success: false,
+          message: 'Your account has been suspended by AM Boost Service Admin.',
+        });
+        return;
+      }
+
+      await check.record.deleteOne();
+
       const token = signAuthToken({
         userId: String(user._id),
         role: user.role,
@@ -385,18 +841,38 @@ app.post(
       res.json({
         success: true,
         token,
-        user: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-          role: user.role,
-          isReseller: user.isReseller ?? false,
-          resellerDiscountPercent: user.resellerDiscountPercent ?? 0,
-          walletBalanceBDT: user.walletBalanceBDT ?? 0,
-          createdAt: user.createdAt,
-        },
+        user: formatAuthUser(user),
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.patch(
+  '/api/auth/two-factor',
+  requireDatabase,
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { enabled } = req.body ?? {};
+      if (typeof enabled !== 'boolean') {
+        res.status(400).json({ success: false, message: 'enabled (boolean) is required.' });
+        return;
+      }
+
+      const user = await User.findByIdAndUpdate(
+        req.user!.userId,
+        { twoFactorEnabled: enabled },
+        { new: true }
+      ).select('-password');
+
+      if (!user) {
+        res.status(404).json({ success: false, message: 'User not found.' });
+        return;
+      }
+
+      res.json({ success: true, user });
     } catch (err) {
       next(err);
     }
@@ -455,6 +931,7 @@ app.put(
         vatPercent,
         resellerDefaultDiscountPercent,
         serviceBaseUSD,
+        packageRatesBDT,
         comboPackages,
         agencyFbLink,
         paymentAccounts,
@@ -462,6 +939,10 @@ app.put(
         invoiceSettings,
         blacklist,
         contactLinks,
+        guideVideos,
+        disclaimerNotice,
+        audienceConfig,
+        requireUserLoginOtp,
       } = req.body ?? {};
 
       const update: Record<string, unknown> = { updatedAt: new Date() };
@@ -525,6 +1006,35 @@ app.put(
       if (serviceBaseUSD && typeof serviceBaseUSD === 'object') {
         update.serviceBaseUSD = serviceBaseUSD;
       }
+      if (packageRatesBDT && typeof packageRatesBDT === 'object') {
+        update.packageRatesBDT = {
+          fbFollowersPer1kBDT: Math.max(
+            1,
+            Math.round(Number(packageRatesBDT.fbFollowersPer1kBDT) || 150)
+          ),
+          fbLikesPer1kBDT: Math.max(
+            1,
+            Math.round(Number(packageRatesBDT.fbLikesPer1kBDT) || 90)
+          ),
+          fbVideoViewsPer1kBDT: Math.max(
+            1,
+            Math.round(Number(packageRatesBDT.fbVideoViewsPer1kBDT) || 70)
+          ),
+          groupPromoPerPostBDT: Math.max(
+            1,
+            Math.round(Number(packageRatesBDT.groupPromoPerPostBDT) || 120)
+          ),
+          animationBaseBDT: Math.max(
+            0,
+            Math.round(Number(packageRatesBDT.animationBaseBDT) ?? 300)
+          ),
+          animationPerMinBDT: Math.max(
+            1,
+            Math.round(Number(packageRatesBDT.animationPerMinBDT) || 250)
+          ),
+        };
+        pricingChanged = true;
+      }
       if (Array.isArray(comboPackages)) {
         update.comboPackages = comboPackages;
       }
@@ -553,6 +1063,34 @@ app.put(
       }
       if (contactLinks && typeof contactLinks === 'object') {
         update.contactLinks = contactLinks;
+      }
+      if (guideVideos && typeof guideVideos === 'object') {
+        update.guideVideos = {
+          facebookBoost: String(guideVideos.facebookBoost || '').trim(),
+          youtubeBoost: String(guideVideos.youtubeBoost || '').trim(),
+          tiktokBoost: String(guideVideos.tiktokBoost || '').trim(),
+          fbFollowers: String(guideVideos.fbFollowers || '').trim(),
+          groupPromo: String(guideVideos.groupPromo || '').trim(),
+          animationVideo: String(guideVideos.animationVideo || '').trim(),
+        };
+      }
+      if (typeof disclaimerNotice === 'string' && disclaimerNotice.trim()) {
+        update.disclaimerNotice = disclaimerNotice.trim();
+      }
+      if (audienceConfig && typeof audienceConfig === 'object') {
+        const countries = Array.isArray(audienceConfig.countries)
+          ? audienceConfig.countries.map((c: unknown) => String(c).trim()).filter(Boolean)
+          : prev.audienceConfig?.countries || DEFAULT_SETTINGS_DATA.audienceConfig.countries;
+        const niches = Array.isArray(audienceConfig.niches)
+          ? audienceConfig.niches.map((n: unknown) => String(n).trim()).filter(Boolean)
+          : prev.audienceConfig?.niches || DEFAULT_SETTINGS_DATA.audienceConfig.niches;
+        update.audienceConfig = {
+          countries: countries.length > 0 ? countries : DEFAULT_SETTINGS_DATA.audienceConfig.countries,
+          niches: niches.length > 0 ? niches : DEFAULT_SETTINGS_DATA.audienceConfig.niches,
+        };
+      }
+      if (typeof requireUserLoginOtp === 'boolean') {
+        update.requireUserLoginOtp = requireUserLoginOtp;
       }
 
       const updated = await Settings.findOneAndUpdate(
@@ -715,6 +1253,7 @@ app.post(
 
       await Notification.create({
         targetRole: 'admin',
+        relatedUserId: req.user!.userId,
         title: 'New Wallet Deposit Request',
         message: `${req.user!.name} submitted ৳${amount.toLocaleString()} via ${paymentMethod} (${tx.trxId}).`,
         type: 'wallet',
@@ -831,6 +1370,9 @@ app.post(
         comboPackageId,
         objective,
         postUrl,
+        quantity,
+        engagementType,
+        animationSpec,
         targeting,
         budgetUSD,
         durationDays,
@@ -863,13 +1405,20 @@ app.post(
         return;
       }
 
-      if (!postUrl || typeof postUrl !== 'string') {
-        res.status(400).json({ success: false, message: 'Target post/video URL is required.' });
+      const resolvedPostUrl =
+        typeof postUrl === 'string' && postUrl.trim()
+          ? postUrl.trim()
+          : platform === 'Animation Video'
+            ? 'https://am-boost-service.local/animation-order'
+            : '';
+
+      if (!resolvedPostUrl) {
+        res.status(400).json({ success: false, message: 'Target post/video/profile URL is required.' });
         return;
       }
 
       try {
-        const parsed = new URL(postUrl.trim());
+        const parsed = new URL(resolvedPostUrl);
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
           throw new Error('Invalid protocol');
         }
@@ -935,8 +1484,9 @@ app.post(
       // Check Content Blacklist
       const matchedTerms = findBlacklistMatches(
         [
-          postUrl,
+          resolvedPostUrl,
           String(serviceType || ''),
+          String(animationSpec?.scriptNotes || ''),
           String(targeting?.audienceKeywords || ''),
           String(targeting?.area || ''),
         ],
@@ -951,13 +1501,76 @@ app.post(
         return;
       }
 
-      // Resolve budget & duration (supports Combo Packages)
+      // Resolve budget & duration (supports Combo Packages, Follower/View Packs & Animation Video)
       let resolvedBudgetUSD = Number(budgetUSD);
       let resolvedDays = Math.max(1, Math.min(365, Math.floor(Number(durationDays) || 1)));
       let resolvedServiceType =
         typeof serviceType === 'string' && serviceType.trim() ? serviceType.trim() : platform;
 
-      if (platform === 'Combo Packages' && comboPackageId) {
+      const rates = settings.packageRatesBDT ?? {
+        fbFollowersPer1kBDT: 150,
+        fbLikesPer1kBDT: 90,
+        fbVideoViewsPer1kBDT: 70,
+        groupPromoPerPostBDT: 120,
+        animationBaseBDT: 300,
+        animationPerMinBDT: 250,
+      };
+
+      let fixedPackageBaseBDT: number | null = null;
+      let resolvedQuantity: number | undefined;
+      let resolvedEngagementType: EngagementType | undefined;
+      let resolvedAnimationSpec:
+        | {
+            videoStyle: string;
+            videoCategory: string;
+            durationMinutes: number;
+            scriptNotes: string;
+            deliverableUrl: string;
+          }
+        | undefined;
+
+      if (platform === 'FB Followers') {
+        const qty = Math.max(100, Math.min(10000000, Math.floor(Number(quantity) || 1000)));
+        const engType: EngagementType = ALLOWED_ENGAGEMENT_TYPES.includes(engagementType)
+          ? engagementType
+          : 'Followers';
+        const per1k =
+          engType === 'Likes/Reactions'
+            ? rates.fbLikesPer1kBDT
+            : engType === 'Video Views'
+              ? rates.fbVideoViewsPer1kBDT
+              : rates.fbFollowersPer1kBDT;
+        fixedPackageBaseBDT = Math.max(10, Math.round((qty / 1000) * per1k));
+        resolvedBudgetUSD = Math.max(1, roundTwo(fixedPackageBaseBDT / (settings.usdRate || 130)));
+        resolvedQuantity = qty;
+        resolvedEngagementType = engType;
+        resolvedServiceType = `${qty.toLocaleString()} ${engType}`;
+      } else if (platform === 'Group Promotion' && Number(quantity) > 0) {
+        const postCount = Math.max(1, Math.min(500, Math.floor(Number(quantity))));
+        fixedPackageBaseBDT = Math.max(10, Math.round(postCount * rates.groupPromoPerPostBDT));
+        resolvedBudgetUSD = Math.max(1, roundTwo(fixedPackageBaseBDT / (settings.usdRate || 130)));
+        resolvedQuantity = postCount;
+        resolvedServiceType = `${postCount} Paid Group Post(s)`;
+      } else if (platform === 'Animation Video') {
+        const durMin = Math.max(0.5, Math.min(30, Number(animationSpec?.durationMinutes) || 1));
+        const style = String(animationSpec?.videoStyle || '2D Cartoon Animation').trim();
+        const category = String(animationSpec?.videoCategory || 'Facebook Reels').trim();
+        const script = String(animationSpec?.scriptNotes || '').trim();
+        fixedPackageBaseBDT = Math.max(
+          50,
+          Math.round(rates.animationBaseBDT + durMin * rates.animationPerMinBDT)
+        );
+        resolvedBudgetUSD = Math.max(1, roundTwo(fixedPackageBaseBDT / (settings.usdRate || 130)));
+        resolvedDays = Math.max(1, Math.ceil(durMin));
+        resolvedServiceType = `${style} (${category} · ${durMin}m)`;
+        resolvedAnimationSpec = {
+          videoStyle: style,
+          videoCategory: category,
+          durationMinutes: durMin,
+          scriptNotes: script,
+          deliverableUrl: '',
+        };
+      } else if (platform === 'Combo Packages' && comboPackageId) {
         const combo = (settings.comboPackages || []).find(
           (c) => c.id === comboPackageId && c.active !== false
         );
@@ -1010,12 +1623,10 @@ app.post(
             : settings.resellerDefaultDiscountPercent || 15
           : 0;
 
-      const pricing = computeOrderPricing(
-        resolvedBudgetUSD,
-        settings,
-        discountPercent,
-        resellerPct
-      );
+      const pricing =
+        fixedPackageBaseBDT !== null
+          ? computeFixedPackagePricing(fixedPackageBaseBDT, discountPercent, resellerPct)
+          : computeOrderPricing(resolvedBudgetUSD, settings, discountPercent, resellerPct);
 
       const parsedStart = startAt ? new Date(startAt) : new Date();
       const validStart = Number.isNaN(parsedStart.getTime()) ? new Date() : parsedStart;
@@ -1091,8 +1702,11 @@ app.post(
             platform,
             serviceType: resolvedServiceType,
             ...(comboPackageId ? { comboPackageId } : {}),
+            ...(resolvedQuantity ? { quantity: resolvedQuantity } : {}),
+            ...(resolvedEngagementType ? { engagementType: resolvedEngagementType } : {}),
+            ...(resolvedAnimationSpec ? { animationSpec: resolvedAnimationSpec } : {}),
             objective,
-            postUrl: postUrl.trim(),
+            postUrl: resolvedPostUrl,
             targeting: {
               country: countries.length > 0 ? countries : ['Bangladesh'],
               area:
@@ -1163,6 +1777,7 @@ app.post(
 
       await Notification.create({
         targetRole: 'admin',
+        relatedUserId: req.user!.userId,
         title: complianceFlagged ? 'Flagged Boost Order Alert' : 'New Boost Order Submitted',
         message: `${createdOrder.orderId} (${createdOrder.platform}) · ৳${createdOrder.totalBDT.toLocaleString()} via ${createdOrder.paymentMethod}${
           complianceFlagged ? ` [Flagged: ${matchedTerms.join(', ')}]` : ''
@@ -1368,6 +1983,7 @@ async function handleAdminOrderUpdate(
       pageAccessGranted,
       metaCampaignId,
       metaAdSetId,
+      animationDeliverableUrl,
       metrics,
     } = req.body ?? {};
 
@@ -1376,6 +1992,22 @@ async function handleAdminOrderUpdate(
     }
     if (typeof metaAdSetId === 'string') {
       existing.metaAdSetId = metaAdSetId.trim();
+    }
+    let videoDeliveredJustNow = false;
+    if (typeof animationDeliverableUrl === 'string' && animationDeliverableUrl.trim()) {
+      existing.animationSpec = {
+        videoStyle: existing.animationSpec?.videoStyle || 'Animation Video',
+        videoCategory: existing.animationSpec?.videoCategory || 'Facebook Reels',
+        durationMinutes: existing.animationSpec?.durationMinutes || 1,
+        scriptNotes: existing.animationSpec?.scriptNotes || '',
+        deliverableUrl: animationDeliverableUrl.trim(),
+        deliveredAt: new Date(),
+      };
+      if (existing.status === 'Pending Verification' || existing.status === 'Access Approved') {
+        existing.status = 'Completed';
+        existing.paymentVerified = true;
+      }
+      videoDeliveredJustNow = true;
     }
 
     if (status !== undefined) {
@@ -1470,7 +2102,15 @@ async function handleAdminOrderUpdate(
       });
     }
 
-    if (prevStatus !== existing.status || (!wasVerified && existing.paymentVerified)) {
+    if (videoDeliveredJustNow) {
+      await Notification.create({
+        targetUserId: existing.userId,
+        targetRole: 'user',
+        title: `Animation Video Ready (${existing.orderId})`,
+        message: 'Your requested Reels / Animation video is ready to download inside Ads Manager.',
+        type: 'order',
+      });
+    } else if (prevStatus !== existing.status || (!wasVerified && existing.paymentVerified)) {
       await Notification.create({
         targetUserId: existing.userId,
         targetRole: 'user',
@@ -1506,6 +2146,115 @@ app.put(
   requireAuth,
   requireAdmin,
   handleAdminOrderUpdate
+);
+
+app.post(
+  '/api/admin/orders/:id/upload-video',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const rawId = String(req.params.id ?? '').trim();
+      const query = mongoose.isValidObjectId(rawId)
+        ? { _id: rawId }
+        : { orderId: rawId.toUpperCase() };
+
+      const existing = await Order.findOne(query);
+      if (!existing) {
+        res.status(404).json({ success: false, message: 'Order not found.' });
+        return;
+      }
+
+      const { fileName, base64Data } = req.body ?? {};
+      if (!base64Data || typeof base64Data !== 'string') {
+        res.status(400).json({ success: false, message: 'Video file data is required.' });
+        return;
+      }
+
+      const rawBase64 = base64Data.includes(',')
+        ? base64Data.split(',')[1]
+        : base64Data;
+      const buffer = Buffer.from(rawBase64, 'base64');
+      if (buffer.length === 0 || buffer.length > 25 * 1024 * 1024) {
+        res.status(400).json({
+          success: false,
+          message: 'Video file must be non-empty and under 25 MB.',
+        });
+        return;
+      }
+
+      const extMatch = String(fileName || 'video.mp4').match(/\.(mp4|mov|webm|mkv)$/i);
+      const ext = extMatch ? extMatch[0].toLowerCase() : '.mp4';
+      const safeName = `${existing.orderId}-${Date.now()}${ext}`;
+      const targetPath = path.join(UPLOADS_VIDEO_DIR, safeName);
+      fs.writeFileSync(targetPath, buffer);
+
+      const publicUrl = `/uploads/videos/${safeName}`;
+      existing.animationSpec = {
+        videoStyle: existing.animationSpec?.videoStyle || 'Animation Video',
+        videoCategory: existing.animationSpec?.videoCategory || 'Facebook Reels',
+        durationMinutes: existing.animationSpec?.durationMinutes || 1,
+        scriptNotes: existing.animationSpec?.scriptNotes || '',
+        deliverableUrl: publicUrl,
+        deliveredAt: new Date(),
+      };
+      existing.paymentVerified = true;
+      existing.status = 'Completed';
+      await existing.save();
+
+      await Notification.create({
+        targetUserId: existing.userId,
+        targetRole: 'user',
+        title: `Animation Video Ready (${existing.orderId})`,
+        message: 'Your finished animation video has been uploaded and is ready to download.',
+        type: 'order',
+      });
+
+      const populated = await Order.findById(existing._id)
+        .populate('userId', 'name email phone')
+        .lean();
+
+      res.json({ success: true, order: populated, deliverableUrl: publicUrl });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.get(
+  '/api/orders/:id/download-video',
+  requireDatabase,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const rawId = String(req.params.id ?? '').trim();
+      const query = mongoose.isValidObjectId(rawId)
+        ? { _id: rawId }
+        : { orderId: rawId.toUpperCase() };
+
+      const order = await Order.findOne(query).lean();
+      const url = order?.animationSpec?.deliverableUrl;
+      if (!order || !url) {
+        res.status(404).json({ success: false, message: 'Video deliverable not found.' });
+        return;
+      }
+
+      if (url.startsWith('/uploads/videos/')) {
+        const filename = path.basename(url);
+        const absPath = path.join(UPLOADS_VIDEO_DIR, filename);
+        if (!fs.existsSync(absPath)) {
+          res.status(404).json({ success: false, message: 'Uploaded video file missing.' });
+          return;
+        }
+        res.download(absPath, `${order.orderId}-animation${path.extname(filename)}`);
+        return;
+      }
+
+      res.redirect(url);
+    } catch (err) {
+      next(err);
+    }
+  }
 );
 
 app.post(
@@ -2024,6 +2773,249 @@ app.put(
           isReseller: target.isReseller,
           resellerDiscountPercent: target.resellerDiscountPercent,
           isBanned: target.isBanned,
+          twoFactorEnabled: target.twoFactorEnabled,
+          emailVerified: target.emailVerified,
+          walletBalanceBDT: target.walletBalanceBDT,
+          createdAt: target.createdAt,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/admin/users',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { name, email, phone, password, walletBalanceBDT, twoFactorEnabled } = req.body ?? {};
+      if (!name || typeof name !== 'string' || name.trim().length < 2) {
+        res.status(400).json({ success: false, message: 'Full name (min 2 chars) is required.' });
+        return;
+      }
+      if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        res.status(400).json({ success: false, message: 'Valid email address is required.' });
+        return;
+      }
+      if (!phone || typeof phone !== 'string' || phone.trim().length < 6) {
+        res.status(400).json({ success: false, message: 'Valid phone number is required.' });
+        return;
+      }
+      if (!password || typeof password !== 'string' || password.length < 6) {
+        res.status(400).json({ success: false, message: 'Password (min 6 chars) is required.' });
+        return;
+      }
+
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanPhone = phone.trim();
+
+      if (await User.findOne({ email: cleanEmail }).lean()) {
+        res.status(409).json({ success: false, message: 'This email is already registered.' });
+        return;
+      }
+      if (await User.findOne({ phone: cleanPhone }).lean()) {
+        res.status(409).json({ success: false, message: 'This phone number is already registered.' });
+        return;
+      }
+
+      const initialWallet = Math.max(0, Math.round(Number(walletBalanceBDT) || 0));
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const user = await User.create({
+        name: name.trim(),
+        email: cleanEmail,
+        phone: cleanPhone,
+        password: hashedPassword,
+        role: 'user',
+        walletBalanceBDT: initialWallet,
+        emailVerified: true,
+        twoFactorEnabled: typeof twoFactorEnabled === 'boolean' ? twoFactorEnabled : true,
+      });
+
+      if (initialWallet > 0) {
+        const txId = generateWalletTxId();
+        await WalletTransaction.create({
+          txId,
+          userId: user._id,
+          type: 'deposit',
+          amountBDT: initialWallet,
+          paymentMethod: 'Admin Credit',
+          senderNumber: 'ADMIN',
+          trxId: txId,
+          status: 'Approved',
+          note: 'Initial balance credited by AM Boost Admin on account creation',
+        });
+      }
+
+      res.status(201).json({
+        success: true,
+        user: {
+          ...formatAuthUser(user),
+          isBanned: user.isBanned,
+          orderCount: 0,
+          totalSpentBDT: 0,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.put(
+  '/api/admin/users/:id/wallet',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const targetId = String(req.params.id ?? '').trim();
+      const { action, amountBDT, note, paymentMethod } = req.body ?? {};
+
+      const amt = Math.round(Number(amountBDT));
+      if (!Number.isFinite(amt) || amt < 1) {
+        res.status(400).json({ success: false, message: 'Amount must be at least ৳1.' });
+        return;
+      }
+      if (action !== 'add' && action !== 'deduct') {
+        res.status(400).json({ success: false, message: 'Action must be "add" or "deduct".' });
+        return;
+      }
+
+      const target = await User.findById(targetId);
+      if (!target) {
+        res.status(404).json({ success: false, message: 'User not found.' });
+        return;
+      }
+
+      if (action === 'deduct' && (target.walletBalanceBDT || 0) < amt) {
+        res.status(400).json({
+          success: false,
+          message: `Cannot deduct ৳${amt.toLocaleString()} — user wallet only has ৳${(target.walletBalanceBDT || 0).toLocaleString()}.`,
+        });
+        return;
+      }
+
+      const delta = action === 'add' ? amt : -amt;
+      target.walletBalanceBDT = Math.max(0, (target.walletBalanceBDT || 0) + delta);
+      await target.save();
+
+      const txId = generateWalletTxId();
+      const methodLabel =
+        typeof paymentMethod === 'string' && paymentMethod.trim()
+          ? paymentMethod.trim()
+          : action === 'add'
+            ? 'bKash / Admin Credit'
+            : 'Admin Adjustment';
+      const txNote =
+        typeof note === 'string' && note.trim()
+          ? note.trim()
+          : action === 'add'
+            ? `Added ৳${amt.toLocaleString()} to wallet by AM Boost Admin`
+            : `Deducted ৳${amt.toLocaleString()} from wallet by AM Boost Admin`;
+
+      const transaction = await WalletTransaction.create({
+        txId,
+        userId: target._id,
+        type: action === 'add' ? 'deposit' : 'debit',
+        amountBDT: amt,
+        paymentMethod: methodLabel,
+        senderNumber: 'ADMIN',
+        trxId: txId,
+        status: 'Approved',
+        note: txNote,
+      });
+
+      await Notification.create({
+        targetUserId: target._id,
+        targetRole: 'user',
+        title: action === 'add' ? 'Wallet Balance Added by Admin' : 'Wallet Balance Updated',
+        message:
+          action === 'add'
+            ? `৳${amt.toLocaleString()} has been added to your wallet (${txNote}). New balance: ৳${target.walletBalanceBDT.toLocaleString()}.`
+            : `৳${amt.toLocaleString()} was deducted from your wallet (${txNote}). New balance: ৳${target.walletBalanceBDT.toLocaleString()}.`,
+        type: 'wallet',
+      });
+
+      res.json({
+        success: true,
+        user: {
+          _id: target._id,
+          name: target.name,
+          email: target.email,
+          phone: target.phone,
+          role: target.role,
+          isReseller: target.isReseller,
+          resellerDiscountPercent: target.resellerDiscountPercent,
+          isBanned: target.isBanned,
+          twoFactorEnabled: target.twoFactorEnabled,
+          emailVerified: target.emailVerified,
+          walletBalanceBDT: target.walletBalanceBDT,
+          createdAt: target.createdAt,
+        },
+        transaction,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.put(
+  '/api/admin/users/:id/manage',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const targetId = String(req.params.id ?? '').trim();
+      const target = await User.findById(targetId);
+      if (!target) {
+        res.status(404).json({ success: false, message: 'User not found.' });
+        return;
+      }
+
+      const { name, phone, twoFactorEnabled, emailVerified } = req.body ?? {};
+
+      if (typeof name === 'string' && name.trim().length >= 2) {
+        target.name = name.trim();
+      }
+      if (typeof phone === 'string' && phone.trim().length >= 6 && phone.trim() !== target.phone) {
+        const phoneTaken = await User.findOne({
+          phone: phone.trim(),
+          _id: { $ne: target._id },
+        }).lean();
+        if (phoneTaken) {
+          res.status(409).json({ success: false, message: 'Phone number already in use by another user.' });
+          return;
+        }
+        target.phone = phone.trim();
+      }
+      if (typeof twoFactorEnabled === 'boolean') {
+        target.twoFactorEnabled = twoFactorEnabled;
+      }
+      if (typeof emailVerified === 'boolean') {
+        target.emailVerified = emailVerified;
+      }
+
+      await target.save();
+
+      res.json({
+        success: true,
+        user: {
+          _id: target._id,
+          name: target.name,
+          email: target.email,
+          phone: target.phone,
+          role: target.role,
+          isReseller: target.isReseller,
+          resellerDiscountPercent: target.resellerDiscountPercent,
+          isBanned: target.isBanned,
+          twoFactorEnabled: target.twoFactorEnabled,
+          emailVerified: target.emailVerified,
           walletBalanceBDT: target.walletBalanceBDT,
           createdAt: target.createdAt,
         },
