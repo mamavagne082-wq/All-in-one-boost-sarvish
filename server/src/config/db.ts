@@ -50,14 +50,14 @@ function registerLocalShutdownHook(): void {
 async function startLocalMongoFallback(): Promise<boolean> {
   const dbPath = path.resolve(process.cwd(), '.local-db');
   fs.mkdirSync(dbPath, { recursive: true });
+  const binaryConfig =
+    process.platform === 'win32' ? { version: '6.0.14' } : { version: '7.0.14' };
 
   try {
     const { MongoMemoryServer } = await import('mongodb-memory-server');
     try {
       localMongoServer = await MongoMemoryServer.create({
-        binary: {
-          version: '6.0.14',
-        },
+        binary: binaryConfig,
         instance: {
           dbPath,
           storageEngine: 'wiredTiger',
@@ -76,9 +76,7 @@ async function startLocalMongoFallback(): Promise<boolean> {
         (persistentErr as Error).message
       );
       localMongoServer = await MongoMemoryServer.create({
-        binary: {
-          version: '6.0.14',
-        },
+        binary: binaryConfig,
         instance: {
           launchTimeout: 30000,
         },
