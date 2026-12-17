@@ -1,10 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import type { MongoMemoryServer as MongoMemoryServerType } from 'mongodb-memory-server';
 
 let listenersRegistered = false;
-let localMongoServer: MongoMemoryServer | null = null;
+let localMongoServer: MongoMemoryServerType | null = null;
 let shutdownRegistered = false;
 
 function registerConnectionListeners(): void {
@@ -52,6 +52,7 @@ async function startLocalMongoFallback(): Promise<boolean> {
   fs.mkdirSync(dbPath, { recursive: true });
 
   try {
+    const { MongoMemoryServer } = await import('mongodb-memory-server');
     try {
       localMongoServer = await MongoMemoryServer.create({
         binary: {
