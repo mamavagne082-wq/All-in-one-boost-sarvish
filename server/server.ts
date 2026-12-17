@@ -107,6 +107,12 @@ function isLocalDevOrigin(origin: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 }
 
+function isCloudflareWorkerOrigin(origin: string): boolean {
+  return /^https:\/\/([a-z0-9-]+\.)?all-in-one-boost-sarvish\.[a-z0-9-]+\.workers\.dev$/i.test(
+    origin
+  );
+}
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -114,7 +120,8 @@ app.use(
         !origin ||
         allowedOrigins.includes('*') ||
         allowedOrigins.includes(origin) ||
-        isLocalDevOrigin(origin)
+        isLocalDevOrigin(origin) ||
+        isCloudflareWorkerOrigin(origin)
       ) {
         callback(null, true);
         return;
