@@ -306,18 +306,69 @@ async function getOrSeedSettings() {
 }
 
 async function seedDefaultAdminIfMissing(): Promise<void> {
+  const configuredEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const configuredPassword = process.env.ADMIN_PASSWORD;
+  const configuredPhone = (process.env.ADMIN_PHONE || '+8801700000000').trim();
+
+  if (configuredEmail && configuredPassword) {
+    const existingConfigured = await User.findOne({ email: configuredEmail });
+    if (!existingConfigured) {
+      const hashedPassword = await bcrypt.hash(configuredPassword, 10);
+      const phoneOwner = await User.findOne({ phone: configuredPhone });
+      if (phoneOwner && phoneOwner.email === 'admin@amboost.com') {
+        phoneOwner.email = configuredEmail;
+        phoneOwner.password = hashedPassword;
+        phoneOwner.role = 'admin';
+        phoneOwner.emailVerified = true;
+        phoneOwner.twoFactorEnabled = true;
+        await phoneOwner.save();
+        console.log(`Updated fallback admin account to (${configuredEmail})`);
+        return;
+      }
+
+      const uniquePhone = phoneOwner ? `${configuredPhone}-admin-${Date.now()}` : configuredPhone;
+      await User.create({
+        name: 'AM Boost Admin',
+        email: configuredEmail,
+        phone: uniquePhone,
+        password: hashedPassword,
+        role: 'admin',
+        walletBalanceBDT: 0,
+        emailVerified: true,
+        twoFactorEnabled: true,
+      });
+      console.log(`Seeded configured admin account (${configuredEmail})`);
+      return;
+    }
+
+    let changed = false;
+    if (existingConfigured.role !== 'admin') {
+      existingConfigured.role = 'admin';
+      changed = true;
+    }
+    const passwordMatches = await bcrypt.compare(configuredPassword, existingConfigured.password);
+    if (!passwordMatches) {
+      existingConfigured.password = await bcrypt.hash(configuredPassword, 10);
+      changed = true;
+    }
+    if (changed) {
+      await existingConfigured.save();
+      console.log(`Synced configured admin credentials (${configuredEmail})`);
+    }
+    return;
+  }
+
   const existingAdmin = await User.findOne({ role: 'admin' }).lean();
   if (existingAdmin) return;
 
-  const email = (process.env.ADMIN_EMAIL || 'admin@amboost.com').trim().toLowerCase();
-  const phone = (process.env.ADMIN_PHONE || '+8801700000000').trim();
-  const rawPassword = process.env.ADMIN_PASSWORD || 'Admin@1234';
+  const email = configuredEmail || 'admin@amboost.com';
+  const rawPassword = configuredPassword || 'Admin@1234';
   const hashedPassword = await bcrypt.hash(rawPassword, 10);
 
   await User.create({
     name: 'AM Boost Admin',
     email,
-    phone,
+    phone: configuredPhone,
     password: hashedPassword,
     role: 'admin',
     walletBalanceBDT: 0,
