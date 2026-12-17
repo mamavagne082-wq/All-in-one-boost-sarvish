@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import path from 'node:path';
+
+dns.setDefaultResultOrder('ipv4first');
 import bcrypt from 'bcryptjs';
 import bodyParser from 'body-parser';
 import cors from 'cors';

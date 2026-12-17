@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import dns from 'node:dns/promises';
 import path from 'path';
 import dotenv from 'dotenv';
 import nodemailer from 'nodemailer';
@@ -14,11 +15,28 @@ function reloadEnvIfNeeded(): void {
   dotenv.config({ path: envPath, override: true, quiet: true });
 }
 
-export function isGmailConfigured(): boolean {
-  reloadEnvIfNeeded();
+function getGmailCredentials(): { user: string; pass: string } | null {
   const user = process.env.GMAIL_USER?.trim();
   const appPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '').trim();
-  return Boolean(user && appPass);
+  if (!user || !appPass) return null;
+  return { user, pass: appPass };
+}
+
+function getHttpsDeliveryConfig() {
+  return {
+    webhookUrl: process.env.GMAIL_WEBHOOK_URL?.trim() || '',
+    webhookSecret: process.env.GMAIL_WEBHOOK_SECRET?.trim() || '',
+    brevoApiKey: process.env.BREVO_API_KEY?.trim() || '',
+    resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
+    senderEmail: process.env.GMAIL_USER?.trim() || process.env.SMTP_FROM_EMAIL?.trim() || '',
+  };
+}
+
+export function isGmailConfigured(): boolean {
+  reloadEnvIfNeeded();
+  const smtp = getGmailCredentials();
+  const https = getHttpsDeliveryConfig();
+  return Boolean(smtp || https.webhookUrl || https.brevoApiKey || https.resendApiKey);
 }
 
 export function getOtpExpiryMinutes(): number {
@@ -52,6 +70,232 @@ export function maskEmailAddress(email: string): string {
   return `${head}***${tail}@${domain}`;
 }
 
+async function resolveIpv4Host(hostname: string): Promise<string> {
+  try {
+    const resolved = await dns.lookup(hostname, { family: 4 });
+    return resolved.address;
+  } catch {
+    return hostname;
+  }
+}
+
+async function sendViaGmailWebhook(params: {
+  webhookUrl: string;
+  webhookSecret: string;
+  toEmail: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<OtpDeliveryResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(params.webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret: params.webhookSecret,
+        to: params.toEmail,
+        subject: params.subject,
+        text: params.text,
+        html: params.html,
+      }),
+      signal: controller.signal,
+    });
+
+    const rawText = await res.text();
+    let parsed: { ok?: boolean; error?: string; messageId?: string } | null = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+
+    if (!res.ok || (parsed && parsed.ok === false)) {
+      throw new Error(parsed?.error || `Gmail webhook error (${res.status})`);
+    }
+
+    return {
+      deliveryMode: 'gmail',
+      messageId: parsed?.messageId || `webhook-${Date.now()}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendViaBrevoHttps(params: {
+  apiKey: string;
+  senderEmail: string;
+  toEmail: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<OtpDeliveryResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-key': params.apiKey,
+      },
+      body: JSON.stringify({
+        sender: { name: 'AM Boost Service', email: params.senderEmail },
+        to: [{ email: params.toEmail }],
+        subject: params.subject,
+        htmlContent: params.html,
+        textContent: params.text,
+      }),
+      signal: controller.signal,
+    });
+
+    const data = (await res.json().catch(() => null)) as {
+      messageId?: string;
+      message?: string;
+    } | null;
+
+    if (!res.ok) {
+      throw new Error(data?.message || `Brevo API failed (${res.status})`);
+    }
+
+    return {
+      deliveryMode: 'gmail',
+      messageId: data?.messageId || `brevo-${Date.now()}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendViaResendHttps(params: {
+  apiKey: string;
+  senderEmail: string;
+  toEmail: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<OtpDeliveryResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const fromAddr = params.senderEmail
+      ? `AM Boost Service <${params.senderEmail}>`
+      : 'AM Boost Service <onboarding@resend.dev>';
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        from: fromAddr,
+        to: [params.toEmail],
+        subject: params.subject,
+        html: params.html,
+        text: params.text,
+      }),
+      signal: controller.signal,
+    });
+
+    const data = (await res.json().catch(() => null)) as {
+      id?: string;
+      message?: string;
+    } | null;
+
+    if (!res.ok) {
+      throw new Error(data?.message || `Resend API failed (${res.status})`);
+    }
+
+    return {
+      deliveryMode: 'gmail',
+      messageId: data?.id || `resend-${Date.now()}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendViaGmailSmtp(params: {
+  gmailUser: string;
+  gmailPass: string;
+  cleanRecipient: string;
+  subject: string;
+  text: string;
+  html: string;
+  purpose: OtpPurpose;
+}): Promise<OtpDeliveryResult> {
+  const smtpHostIp = await resolveIpv4Host('smtp.gmail.com');
+  const attempts: Array<{ port: number; secure: boolean; requireTLS?: boolean }> = [
+    { port: 587, secure: false, requireTLS: true },
+    { port: 465, secure: true },
+  ];
+
+  let lastError: Error | null = null;
+
+  for (const cfg of attempts) {
+    const transporter = nodemailer.createTransport({
+      host: smtpHostIp,
+      port: cfg.port,
+      secure: cfg.secure,
+      requireTLS: cfg.requireTLS,
+      tls: {
+        servername: 'smtp.gmail.com',
+      },
+      pool: false,
+      connectionTimeout: 7000,
+      greetingTimeout: 7000,
+      socketTimeout: 10000,
+      auth: {
+        user: params.gmailUser,
+        pass: params.gmailPass,
+      },
+    });
+
+    try {
+      const info = await transporter.sendMail({
+        from: `"AM Boost Service" <${params.gmailUser}>`,
+        replyTo: params.gmailUser,
+        to: params.cleanRecipient,
+        subject: params.subject,
+        headers: {
+          'X-Entity-Ref-ID': crypto.randomUUID(),
+        },
+        text: params.text,
+        html: params.html,
+      });
+
+      if (info.rejected && info.rejected.length > 0) {
+        throw new Error(`Gmail rejected OTP delivery to ${params.cleanRecipient}.`);
+      }
+      if (!info.accepted || info.accepted.length === 0) {
+        throw new Error(`Gmail did not confirm acceptance for ${params.cleanRecipient}.`);
+      }
+
+      console.log(
+        `[GMAIL OTP] Delivered (${params.purpose}) via SMTP:${cfg.port} | From: ${params.gmailUser} -> To: ${params.cleanRecipient} | MessageId: ${info.messageId}`
+      );
+
+      return {
+        deliveryMode: 'gmail',
+        messageId: info.messageId,
+      };
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      const lower = lastError.message.toLowerCase();
+      // Do not retry second port for credential errors
+      if (lower.includes('invalid login') || lower.includes('username and password not accepted')) {
+        throw lastError;
+      }
+    } finally {
+      transporter.close();
+    }
+  }
+
+  throw lastError || new Error('Gmail SMTP connection timed out.');
+}
+
 export async function sendOtpViaGmail(params: {
   toEmail: string;
   otp: string;
@@ -64,24 +308,12 @@ export async function sendOtpViaGmail(params: {
 
   if (!isGmailConfigured()) {
     throw new Error(
-      'Gmail OTP service is not configured. Set GMAIL_USER and GMAIL_APP_PASSWORD in server/.env.'
+      'Email OTP service is not configured. Set GMAIL_WEBHOOK_URL, BREVO_API_KEY, RESEND_API_KEY, or GMAIL_USER + GMAIL_APP_PASSWORD.'
     );
   }
 
-  const gmailUser = process.env.GMAIL_USER!.trim();
-  const gmailPass = process.env.GMAIL_APP_PASSWORD!.replace(/\s+/g, '').trim();
-
-  const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    pool: false,
-    connectionTimeout: 15000,
-    greetingTimeout: 15000,
-    socketTimeout: 20000,
-    auth: {
-      user: gmailUser,
-      pass: gmailPass,
-    },
-  });
+  const smtpCreds = getGmailCredentials();
+  const httpsCfg = getHttpsDeliveryConfig();
 
   const actionTitleEn =
     purpose === 'signup' ? 'Complete Your Sign Up' : '2-Step Login Verification';
@@ -95,6 +327,8 @@ export async function sendOtpViaGmail(params: {
   });
 
   const safeName = (recipientName || 'Client').replace(/[<>&"]/g, '');
+  const subject = `AM Boost Service Verification Code (${timeTag})`;
+  const text = `AM Boost Service\n\n${actionTitleEn}\nHello ${safeName},\nYour 6-digit verification code is: ${otp}\nAccount email: ${cleanRecipient}\nValid for ${expiryMin} minutes. Do not share this code with anyone.`;
 
   const html = `
     <div style="font-family: Arial, Helvetica, sans-serif; max-width: 520px; margin: 0 auto; background: #ffffff; color: #0f172a; padding: 28px; border-radius: 12px; border: 1px solid #e2e8f0;">
@@ -115,35 +349,62 @@ export async function sendOtpViaGmail(params: {
     </div>
   `;
 
-  try {
-    const info = await transporter.sendMail({
-      from: `"AM Boost Service" <${gmailUser}>`,
-      replyTo: gmailUser,
-      to: cleanRecipient,
-      subject: `AM Boost Service Verification Code (${timeTag})`,
-      headers: {
-        'X-Entity-Ref-ID': crypto.randomUUID(),
-      },
-      text: `AM Boost Service\n\n${actionTitleEn}\nHello ${safeName},\nYour 6-digit verification code is: ${otp}\nAccount email: ${cleanRecipient}\nValid for ${expiryMin} minutes. Do not share this code with anyone.`,
+  // 1. Prefer HTTPS delivery channels (works cleanly on Render Free tier where SMTP ports 465/587 are blocked)
+  if (httpsCfg.webhookUrl) {
+    return sendViaGmailWebhook({
+      webhookUrl: httpsCfg.webhookUrl,
+      webhookSecret: httpsCfg.webhookSecret,
+      toEmail: cleanRecipient,
+      subject,
+      text,
       html,
     });
-
-    if (info.rejected && info.rejected.length > 0) {
-      throw new Error(`Gmail rejected OTP delivery to ${cleanRecipient}.`);
-    }
-    if (!info.accepted || info.accepted.length === 0) {
-      throw new Error(`Gmail did not confirm acceptance for ${cleanRecipient}.`);
-    }
-
-    console.log(
-      `[GMAIL OTP] Delivered (${purpose}) | From: ${gmailUser} -> To: ${cleanRecipient} | Accepted: ${info.accepted.join(',')} | MessageId: ${info.messageId} | Response: ${info.response}`
-    );
-
-    return {
-      deliveryMode: 'gmail',
-      messageId: info.messageId,
-    };
-  } finally {
-    transporter.close();
   }
+
+  if (httpsCfg.brevoApiKey && httpsCfg.senderEmail) {
+    return sendViaBrevoHttps({
+      apiKey: httpsCfg.brevoApiKey,
+      senderEmail: httpsCfg.senderEmail,
+      toEmail: cleanRecipient,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  if (httpsCfg.resendApiKey) {
+    return sendViaResendHttps({
+      apiKey: httpsCfg.resendApiKey,
+      senderEmail: httpsCfg.senderEmail,
+      toEmail: cleanRecipient,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  // 2. Fallback to Gmail SMTP over forced IPv4 (ports 587 then 465)
+  if (smtpCreds) {
+    try {
+      return await sendViaGmailSmtp({
+        gmailUser: smtpCreds.user,
+        gmailPass: smtpCreds.pass,
+        cleanRecipient,
+        subject,
+        text,
+        html,
+        purpose,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/timeout|etimedout|econnrefused|ehostunreach/i.test(msg)) {
+        throw new Error(
+          'Gmail SMTP connection timed out on this server (Render Free blocks outbound SMTP ports 465/587). Add GMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY in Render Environment to deliver OTP over HTTPS.'
+        );
+      }
+      throw err;
+    }
+  }
+
+  throw new Error('No working OTP email transport is configured.');
 }
