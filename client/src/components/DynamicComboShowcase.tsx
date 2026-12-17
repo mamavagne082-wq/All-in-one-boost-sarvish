@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ArrowRight, Layers, Sparkles } from 'lucide-react';
+import { ArrowRight, Layers } from 'lucide-react';
 import {
   AgencySettings,
   DEFAULT_SETTINGS,
@@ -47,11 +47,10 @@ export function DynamicComboShowcase() {
     <div className="mt-14 space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-400">
-            <Sparkles className="h-3.5 w-3.5" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
             {bi(
-              `Live Dynamic Exchange Rate (৳${settings.usdRate}/USD)`,
-              `লাইভ ডায়নামিক ডলার রেট (৳${settings.usdRate}/USD)`
+              `Live Exchange Rate · ৳${settings.usdRate}/USD`,
+              `লাইভ ডলার রেট · ৳${settings.usdRate}/USD`
             )}
           </span>
           <h2 className="mt-1 text-2xl font-bold text-white">
@@ -80,14 +79,14 @@ export function DynamicComboShowcase() {
           return (
             <div
               key={combo.id}
-              className="flex flex-col justify-between rounded-2xl border border-indigo-500/35 bg-gradient-to-b from-indigo-950/35 to-slate-900/80 p-5"
+              className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900 p-5"
             >
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-800 bg-slate-950 text-blue-400">
                     <Layers className="h-4 w-4" />
                   </span>
-                  <span className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-0.5 text-xs font-bold text-indigo-200">
+                  <span className="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-200">
                     ${combo.baseUSD} USD · {combo.durationDays}
                     {bi('d', ' দিন')}
                   </span>

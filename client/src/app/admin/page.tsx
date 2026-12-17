@@ -1069,14 +1069,13 @@ function AdminControlContent() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            AM Boost Service (এএম বুস্ট সার্ভিস) · Dynamic Control
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            AM Boost Service (এএম বুস্ট সার্ভিস) · Admin Portal
           </span>
-          <h1 className="mt-2 text-3xl font-bold text-white">
-            {bi('AM Boost Service — Admin Control Center', 'AM Boost Service — অ্যাডমিন কন্ট্রোল সেন্টার')}
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            {bi('Admin Control Center', 'অ্যাডমিন কন্ট্রোল সেন্টার')}
           </h1>
         </div>
 

@@ -12,34 +12,23 @@ export function BrandLogo({ compact = false, href = '/' }: BrandLogoProps) {
   const { bi } = usePreferences();
 
   return (
-    <Link href={href} className="inline-flex items-center gap-2.5 text-white group shrink-0">
-      <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 via-indigo-600 to-cyan-500 shadow-lg shadow-blue-600/30 transition group-hover:scale-105">
-        <svg
-          viewBox="0 0 36 36"
-          fill="none"
-          aria-hidden="true"
-          className="h-7 w-7"
-        >
+    <Link href={href} className="group inline-flex shrink-0 items-center gap-2.5 text-white">
+      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1877F2] ring-1 ring-white/15 transition-colors group-hover:bg-[#166FE5]">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" className="h-6 w-6">
           <path
-            d="M6 25L11.5 11H14.5L18.5 22L22.5 11H25.5L30 25H26.6L23.9 16.5L20 25H17L13.1 16.5L10.4 25H6Z"
-            fill="white"
+            d="M5.5 23L10.2 9.5H13.4L16 17.6L18.6 9.5H21.8L26.5 23H23.1L20.1 13.8L17.2 23H14.8L11.9 13.8L8.9 23H5.5Z"
+            fill="#FFFFFF"
           />
-          <path
-            d="M24 7L29.5 6.5L28 12"
-            stroke="#93C5FD"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <rect x="6" y="25.2" width="20" height="2" rx="1" fill="#BFDBFE" />
         </svg>
       </div>
       {!compact && (
-        <div className="leading-tight">
-          <span className="block text-base font-extrabold tracking-tight text-white">
-            AM Boost Service
+        <div className="leading-none">
+          <span className="block text-[15px] font-bold tracking-tight text-white">
+            AM Boost <span className="font-medium text-slate-400">Service</span>
           </span>
-          <span className="block text-[11px] font-medium text-blue-400">
-            {bi('এএম বুস্ট সার্ভিস · Ad Agency', 'এএম বুস্ট সার্ভিস · অ্যাড এজেন্সি')}
+          <span className="mt-1 block text-[11px] font-medium text-slate-400">
+            {bi('এএম বুস্ট সার্ভিস · Media Agency', 'এএম বুস্ট সার্ভিস · মিডিয়া এজেন্সি')}
           </span>
         </div>
       )}

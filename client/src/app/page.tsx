@@ -15,7 +15,6 @@ import {
   MessageCircle,
   Send,
   ShieldCheck,
-  Sparkles,
   Target,
   TrendingUp,
   UserPlus,
@@ -178,31 +177,28 @@ export default function HomePage() {
 
   return (
     <div className="relative overflow-hidden">
-      <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[580px] bg-[radial-gradient(ellipse_at_top,_rgba(59,130,246,0.24),_transparent_70%)]" />
-
-      <section className="mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6 lg:px-8">
         {/* Mandatory Top Agency Disclaimer */}
         <DisclaimerBanner className="mb-8" />
 
-        {/* Hero */}
+        {/* Editorial Hero */}
         <div className="mx-auto max-w-4xl text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/35 bg-blue-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-blue-300">
-            <Sparkles className="h-3.5 w-3.5 text-blue-400" />
-            <span>{bi('AM Boost Service · Digital Ad Agency', 'এএম বুস্ট সার্ভিস · ডিজিটাল অ্যাড এজেন্সি')}</span>
-          </div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+            {bi('AM Boost Service · Dhaka, Bangladesh', 'এএম বুস্ট সার্ভিস · ডিজিটাল মিডিয়া এজেন্সি')}
+          </p>
 
-          <h1 className="mt-5 text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl">
-            {bi('Premier ', 'সেরা ')}
-            <span className="bg-gradient-to-r from-blue-400 via-indigo-400 to-cyan-300 bg-clip-text text-transparent">
+          <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+            {bi('Premier ', 'প্রফেশনাল ')}
+            <span className="text-[#3b82f6] underline decoration-[#1877F2]/50 decoration-4 underline-offset-8">
               {bi('Facebook Boost', 'ফেসবুক বুস্ট')}
             </span>{' '}
             {bi('& Multi-Platform Ad Agency', 'ও মাল্টি-প্ল্যাটফর্ম অ্যাড এজেন্সি')}
           </h1>
 
-          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
+          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-300">
             {bi(
-              'Click any service below to launch targeted Facebook Boosts, YouTube/TikTok campaigns, 1K–20K+ Followers, Group Promotions, or custom Animation Reels Videos.',
-              'যেকোনো ধরনের Facebook বুস্ট, YouTube/TikTok বুস্ট, ফলোয়ার/ভিউজ, গ্রুপ প্রমোশন অথবা কাস্টম অ্যানিমেশন রিলস ভিডিও অর্ডার করতে নিচের সার্ভিসে ক্লিক করুন।'
+              'Launch targeted Facebook Ads, YouTube & TikTok promotions, 1K–20K+ Page Followers, Group Promotions, or custom Animation Reels with transparent BDT billing.',
+              'যেকোনো ধরনের Facebook বুস্ট, YouTube/TikTok বুস্ট, ফলোয়ার/ভিউজ, গ্রুপ প্রমোশন অথবা কাস্টম অ্যানিমেশন রিলস ভিডিও সহজেই অর্ডার ও লাইভ ট্র্যাক করুন।'
             )}
           </p>
 
@@ -324,10 +320,10 @@ export default function HomePage() {
                   key={svc.slug}
                   type="button"
                   onClick={() => handleServiceClick(svc.slug)}
-                  className={`group flex flex-col justify-between rounded-2xl border p-5 text-left backdrop-blur transition hover:-translate-y-0.5 ${
+                  className={`group flex flex-col justify-between rounded-xl border p-5 text-left transition hover:border-blue-500/70 ${
                     svc.highlight
-                      ? 'border-blue-500/60 bg-gradient-to-b from-blue-950/60 to-slate-900/90 shadow-xl shadow-blue-950/30 hover:border-blue-400'
-                      : 'border-slate-800 bg-slate-900/65 hover:border-blue-500/60'
+                      ? 'border-blue-500/50 bg-slate-900'
+                      : 'border-slate-800 bg-slate-900/90'
                   }`}
                 >
                   <div>
