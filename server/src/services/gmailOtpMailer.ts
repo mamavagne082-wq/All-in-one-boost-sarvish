@@ -28,6 +28,7 @@ function getHttpsDeliveryConfig() {
     webhookSecret: process.env.GMAIL_WEBHOOK_SECRET?.trim() || '',
     brevoApiKey: process.env.BREVO_API_KEY?.trim() || '',
     resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
+    resendFromEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'onboarding@resend.dev',
     senderEmail: process.env.GMAIL_USER?.trim() || process.env.SMTP_FROM_EMAIL?.trim() || '',
   };
 }
@@ -171,7 +172,7 @@ async function sendViaBrevoHttps(params: {
 
 async function sendViaResendHttps(params: {
   apiKey: string;
-  senderEmail: string;
+  fromEmail: string;
   toEmail: string;
   subject: string;
   text: string;
@@ -180,9 +181,9 @@ async function sendViaResendHttps(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const fromAddr = params.senderEmail
-      ? `AM Boost Service <${params.senderEmail}>`
-      : 'AM Boost Service <onboarding@resend.dev>';
+    const cleanFrom = params.fromEmail.includes('<')
+      ? params.fromEmail
+      : `AM Boost Service <${params.fromEmail}>`;
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -190,7 +191,7 @@ async function sendViaResendHttps(params: {
         Authorization: `Bearer ${params.apiKey}`,
       },
       body: JSON.stringify({
-        from: fromAddr,
+        from: cleanFrom,
         to: [params.toEmail],
         subject: params.subject,
         html: params.html,
@@ -375,7 +376,7 @@ export async function sendOtpViaGmail(params: {
   if (httpsCfg.resendApiKey) {
     return sendViaResendHttps({
       apiKey: httpsCfg.resendApiKey,
-      senderEmail: httpsCfg.senderEmail,
+      fromEmail: httpsCfg.resendFromEmail,
       toEmail: cleanRecipient,
       subject,
       text,
