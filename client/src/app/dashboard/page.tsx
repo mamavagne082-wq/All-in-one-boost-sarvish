@@ -12,6 +12,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clapperboard,
   ClipboardList,
   Copy,
@@ -257,6 +258,10 @@ function DashboardContent() {
   const [videoDurationMin, setVideoDurationMin] = useState<string>('1');
   const [scriptNotes, setScriptNotes] = useState<string>('');
   const [selectedCatalogId, setSelectedCatalogId] = useState<string>('');
+  const [followerMenuOpen, setFollowerMenuOpen] = useState(true);
+  const [followerQualityFilter, setFollowerQualityFilter] = useState<
+    'all' | 'bd' | 'nondrop' | 'drop' | 'bot'
+  >('all');
   const [lastSyncedServiceParam, setLastSyncedServiceParam] = useState<string | null>(null);
 
   if (serviceParam && SLUG_TO_PLATFORM[serviceParam] && serviceParam !== lastSyncedServiceParam) {
@@ -462,8 +467,19 @@ function DashboardContent() {
     const byType = activePlatformCatalog.filter(
       (item) => !item.engagementType || item.engagementType === engagementType
     );
-    return byType.length > 0 ? byType : activePlatformCatalog;
-  }, [activePlatformCatalog, engagementType, platform]);
+    const pool = byType.length > 0 ? byType : activePlatformCatalog;
+    if (followerQualityFilter === 'all') return pool;
+
+    const qualityFiltered = pool.filter((item) => {
+      const hay = `${item.title} ${item.badge} ${item.description}`.toLowerCase();
+      if (followerQualityFilter === 'bd') return hay.includes('bd') || hay.includes('bangladesh');
+      if (followerQualityFilter === 'nondrop') return hay.includes('non drop') || hay.includes('non-drop') || hay.includes('stable');
+      if (followerQualityFilter === 'drop') return hay.includes('drop') && !hay.includes('non drop') && !hay.includes('non-drop');
+      if (followerQualityFilter === 'bot') return hay.includes('bot') || hay.includes('cheap');
+      return true;
+    });
+    return qualityFiltered.length > 0 ? qualityFiltered : pool;
+  }, [activePlatformCatalog, engagementType, platform, followerQualityFilter]);
 
   const selectedCatalogItem: ServiceCatalogItem | null = useMemo(() => {
     const pool = platform === 'FB Followers' ? filteredFollowerCatalog : activePlatformCatalog;
@@ -1845,14 +1861,14 @@ function DashboardContent() {
               ))}
             </div>
 
-            {/* SMM-Style Category & Guarantee Selector */}
+            {/* SMM-Style Collapsible Category Dropdown (Arrow + BD / Bot / Drop / Non-Drop Selector) */}
             {filteredFollowerCatalog.length > 0 && (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-200">
                     {bi(
-                      'Category & Guarantee (Non-Drop / Hidden / BD Followers)',
-                      'ক্যাটাগরি ও গ্যারান্টি বেছে নিন (ড্রপ / নন-ড্রপ / ১০০% হিডেন / BD ফলোয়ার)'
+                      'Category & Follower Type (BD / Bot / Drop / Non-Drop)',
+                      'ক্যাটাগরি ও ধরন বেছে নিন (বাংলাদেশি / বট / ড্রপ / নন-ড্রপ)'
                     )}
                   </span>
                   {selectedCatalogItem && (
@@ -1862,46 +1878,120 @@ function DashboardContent() {
                   )}
                 </div>
 
-                <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-900/95 p-2">
-                  {filteredFollowerCatalog.map((item) => {
-                    const isSelected = selectedCatalogItem?.id === item.id;
-                    const isBD =
-                      item.title.toUpperCase().startsWith('BD') ||
-                      item.badge.toUpperCase().includes('BD');
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setSelectedCatalogId(item.id)}
-                        className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
-                          isSelected
-                            ? 'border-blue-500 bg-blue-600/20 text-white'
-                            : 'border-transparent bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:bg-slate-950'
-                        }`}
-                      >
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <PlatformIcon platform="Facebook Boost" size={18} />
-                          {isBD && (
-                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
-                              BD
-                            </span>
-                          )}
-                          <span className="truncate font-semibold">{item.title}</span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          {item.badge && (
-                            <span className="rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
-                              {item.badge}
-                            </span>
-                          )}
-                          <span className="font-mono font-bold text-emerald-300">
-                            ৳{item.priceBDT}/1K
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                {/* Trigger Box with Downward Arrow */}
+                <button
+                  type="button"
+                  onClick={() => setFollowerMenuOpen((prev) => !prev)}
+                  aria-expanded={followerMenuOpen}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-blue-500/50 bg-slate-900 px-3.5 py-2.5 text-left text-xs shadow-sm transition hover:border-blue-400"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <PlatformIcon platform="Facebook Boost" size={20} />
+                    {selectedCatalogItem &&
+                      (selectedCatalogItem.title.toUpperCase().startsWith('BD') ||
+                        selectedCatalogItem.badge.toUpperCase().includes('BD')) && (
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                          BD
+                        </span>
+                      )}
+                    <span className="truncate font-bold text-white">
+                      {selectedCatalogItem
+                        ? selectedCatalogItem.title
+                        : bi('Select Follower / Service Category...', 'ফলোয়ার / সার্ভিস ক্যাটাগরি বেছে নিন...')}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {selectedCatalogItem?.badge && (
+                      <span className="hidden rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 sm:inline-block">
+                        {selectedCatalogItem.badge}
+                      </span>
+                    )}
+                    {selectedCatalogItem && (
+                      <span className="font-mono font-bold text-emerald-300">
+                        ৳{selectedCatalogItem.priceBDT}/1K
+                      </span>
+                    )}
+                    <ChevronDown
+                      className={`h-4 w-4 text-blue-400 transition-transform duration-200 ${
+                        followerMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {followerMenuOpen && (
+                  <div className="space-y-2 rounded-xl border border-slate-700 bg-slate-900/95 p-2.5 shadow-xl">
+                    {/* Quick Follower Quality Filters */}
+                    <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-2">
+                      {(
+                        [
+                          { id: 'all', en: 'All', bn: 'সবগুলো' },
+                          { id: 'bd', en: 'Bangladeshi (BD)', bn: 'বাংলাদেশি ফলোয়ার' },
+                          { id: 'nondrop', en: 'Non-Drop', bn: 'নন-ড্রপ' },
+                          { id: 'drop', en: 'Drop', bn: 'ড্রপ' },
+                          { id: 'bot', en: 'Bot Follower', bn: 'বট ফলোয়ার' },
+                        ] as const
+                      ).map((q) => (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => setFollowerQualityFilter(q.id)}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                            followerQualityFilter === q.id
+                              ? 'border-blue-500 bg-blue-600 text-white'
+                              : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          {bi(q.en, q.bn)}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                      {filteredFollowerCatalog.map((item) => {
+                        const isSelected = selectedCatalogItem?.id === item.id;
+                        const isBD =
+                          item.title.toUpperCase().startsWith('BD') ||
+                          item.badge.toUpperCase().includes('BD');
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedCatalogId(item.id);
+                              setFollowerMenuOpen(false);
+                            }}
+                            className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
+                              isSelected
+                                ? 'border-blue-500 bg-blue-600/20 text-white'
+                                : 'border-transparent bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:bg-slate-950'
+                            }`}
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <PlatformIcon platform="Facebook Boost" size={18} />
+                              {isBD && (
+                                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                                  BD
+                                </span>
+                              )}
+                              <span className="truncate font-semibold">{item.title}</span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {item.badge && (
+                                <span className="rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
+                                  {item.badge}
+                                </span>
+                              )}
+                              <span className="font-mono font-bold text-emerald-300">
+                                ৳{item.priceBDT}/1K
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {selectedCatalogItem?.description && (
                   <p className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-3 py-2 text-[11px] text-blue-200">

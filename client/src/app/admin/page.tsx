@@ -2071,7 +2071,7 @@ function AdminControlContent() {
                   type="text"
                   value={newSvcBadge}
                   onChange={(e) => setNewSvcBadge(e.target.value)}
-                  placeholder="Badge (Non-Drop / Drop / 5M Views)"
+                  placeholder="Bangladeshi / Bot / Drop / Non-Drop"
                   className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
                 />
                 <input
@@ -2146,6 +2146,29 @@ function AdminControlContent() {
                     <span>{bi('Add & Save', 'যোগ করুন')}</span>
                   </button>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[10px] font-semibold uppercase text-slate-400">
+                  {bi('Quick Tags:', 'দ্রুত ট্যাগ:')}
+                </span>
+                {[
+                  'Bangladeshi Follower · Non-Drop',
+                  'Bot Follower · Drop',
+                  'Non-Drop',
+                  'Drop',
+                  '100% Hidden · Non-Drop',
+                  '5M+ Group Reach',
+                ].map((tagPreset) => (
+                  <button
+                    key={tagPreset}
+                    type="button"
+                    onClick={() => setNewSvcBadge(tagPreset)}
+                    className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 hover:border-blue-500"
+                  >
+                    + {tagPreset}
+                  </button>
+                ))}
               </div>
             </div>
 
