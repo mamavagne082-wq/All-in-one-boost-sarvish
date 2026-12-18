@@ -298,15 +298,22 @@ function SignupFormContent() {
           </form>
         )}
 
-        <p className="mt-5 text-center text-xs text-slate-400">
-          {bi('Already registered?', 'আগে থেকেই অ্যাকাউন্ট আছে?')}{' '}
-          <Link
-            href={nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login'}
-            className="font-semibold text-blue-400 hover:underline"
-          >
-            {bi('Log in here', 'এখানে লগইন করুন')}
-          </Link>
-        </p>
+        <div className="mt-5 space-y-2 text-center text-xs text-slate-400">
+          <p>
+            {bi('Already registered?', 'আগে থেকেই অ্যাকাউন্ট আছে?')}{' '}
+            <Link
+              href={nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login'}
+              className="font-semibold text-blue-400 hover:underline"
+            >
+              {bi('Log in here', 'এখানে লগইন করুন')}
+            </Link>
+          </p>
+          <p>
+            <Link href="/login?forgot=1" className="font-semibold text-slate-300 hover:text-blue-400 hover:underline">
+              {bi('Forgot password? Reset with Gmail OTP', 'পাসওয়ার্ড ভুলে গেছেন? জিমেইল OTP দিয়ে রিসেট করুন')}
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   BookOpen,
   Calculator,
@@ -12,6 +13,7 @@ import {
   Check,
   CheckCircle2,
   Clapperboard,
+  ClipboardList,
   Copy,
   CreditCard,
   Download,
@@ -129,6 +131,53 @@ const OBJECTIVES: CampaignObjective[] = [
   'Lead/Job Offer Promotion',
 ];
 
+const PLATFORM_OBJECTIVE_OPTIONS: Record<
+  'Facebook Boost' | 'YouTube Boost' | 'TikTok Boost' | 'Combo Packages',
+  { value: CampaignObjective; en: string; bn: string }[]
+> = {
+  'Facebook Boost': [
+    { value: 'Messages (Inbox/WhatsApp)', en: 'Messages (Inbox / WhatsApp)', bn: 'মেসেজ (ইনবক্স / হোয়াটসঅ্যাপ)' },
+    { value: 'Post Engagement', en: 'Post Engagement (Likes, Comments, Shares)', bn: 'পোস্ট এনগেজমেন্ট (লাইক/কমেন্ট/শেয়ার)' },
+    { value: 'Reach/Impressions', en: 'Reach / Brand Impressions', bn: 'রিচ / ইম্প্রেশন' },
+    { value: 'Video Views', en: 'Video / Reels Views', bn: 'ভিডিও / রিলস ভিউজ' },
+    { value: 'Lead/Job Offer Promotion', en: 'Leads / Job Offer Promotion', bn: 'লিড / জব অফার প্রমোশন' },
+  ],
+  'YouTube Boost': [
+    { value: 'Video Views', en: 'YouTube Video Views & Watch Time', bn: 'ইউটিউব ভিডিও ভিউজ ও ওয়াচ-টাইম' },
+    { value: 'Reach/Impressions', en: 'YouTube Discovery & Impressions', bn: 'ইউটিউব ডিসকভারি ও ইম্প্রেশন' },
+    { value: 'Post Engagement', en: 'Likes, Comments & Subscribers Growth', bn: 'লাইক, কমেন্ট ও সাবস্ক্রাইবার বৃদ্ধি' },
+  ],
+  'TikTok Boost': [
+    { value: 'Video Views', en: 'TikTok Viral Video Views (For You)', bn: 'টিকটক ভাইরাল ভিডিও ভিউজ (For You)' },
+    { value: 'Post Engagement', en: 'Spark Ad Likes, Comments & Followers', bn: 'স্পার্ক অ্যাড লাইক, কমেন্ট ও ফলোয়ার' },
+    { value: 'Reach/Impressions', en: 'Broad Profile & Reach Awareness', bn: 'প্রোফাইল ভিজিট ও রিচ বৃদ্ধি' },
+    { value: 'Messages (Inbox/WhatsApp)', en: 'TikTok Shop / Inbox Inquiries', bn: 'টিকটক শপ / ইনবক্স অর্ডার' },
+  ],
+  'Combo Packages': OBJECTIVES.map((o) => ({ value: o, en: o, bn: o })),
+};
+
+const PLATFORM_FORMAT_PRESETS: Record<
+  'Facebook Boost' | 'YouTube Boost' | 'TikTok Boost',
+  string[]
+> = {
+  'Facebook Boost': [
+    'Facebook Post Boost',
+    'Facebook Video / Reels Ad',
+    'Messenger Inbox Ad',
+    'Job Offer / Lead Campaign',
+  ],
+  'YouTube Boost': [
+    'YouTube Video Boost',
+    'YouTube Shorts Boost',
+    'YouTube Channel & Subscriber Promotion',
+  ],
+  'TikTok Boost': [
+    'TikTok Spark Ad Boost',
+    'TikTok Viral Video Promotion',
+    'TikTok Profile & Shop Boost',
+  ],
+};
+
 const COUNTRY_PRESETS = [
   'Bangladesh',
   'United Arab Emirates',
@@ -159,8 +208,14 @@ const STATUS_STYLE: Record<OrderStatus, string> = {
 
 function DashboardContent() {
   const { bi } = usePreferences();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const serviceParam = searchParams.get('service');
+  const viewParam = searchParams.get('view');
+  const activeView: 'create' | 'orders' | 'topup' =
+    viewParam === 'orders' ? 'orders' : viewParam === 'topup' ? 'topup' : 'create';
+  const hasFocusedService = Boolean(serviceParam && SLUG_TO_PLATFORM[serviceParam]);
+
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
@@ -170,7 +225,9 @@ function DashboardContent() {
   // Wallet state
   const [walletBalanceBDT, setWalletBalanceBDT] = useState(0);
   const [walletTxs, setWalletTxs] = useState<WalletTransactionItem[]>([]);
-  const [showTopUp, setShowTopUp] = useState(false);
+  const [walletHistoryFilter, setWalletHistoryFilter] = useState<
+    'all' | 'deposit' | 'debit' | 'refund'
+  >('all');
   const [depositAmountBDT, setDepositAmountBDT] = useState('1500');
   const [depositMethod, setDepositMethod] =
     useState<Exclude<PaymentMethod, 'Wallet'>>('bKash');
@@ -201,8 +258,19 @@ function DashboardContent() {
   const [lastSyncedServiceParam, setLastSyncedServiceParam] = useState<string | null>(null);
 
   if (serviceParam && SLUG_TO_PLATFORM[serviceParam] && serviceParam !== lastSyncedServiceParam) {
+    const nextPlatform = SLUG_TO_PLATFORM[serviceParam];
     setLastSyncedServiceParam(serviceParam);
-    setPlatform(SLUG_TO_PLATFORM[serviceParam]);
+    setPlatform(nextPlatform);
+    if (nextPlatform === 'YouTube Boost') {
+      setObjective('Video Views');
+      setServiceType('YouTube Video Boost');
+    } else if (nextPlatform === 'TikTok Boost') {
+      setObjective('Video Views');
+      setServiceType('TikTok Spark Ad Boost');
+    } else if (nextPlatform === 'Facebook Boost') {
+      setObjective('Messages (Inbox/WhatsApp)');
+      setServiceType('Facebook Post Boost');
+    }
   }
 
   // Targeting state
@@ -850,359 +918,690 @@ function DashboardContent() {
           ? settings.paymentAccounts.rocket
           : settings.paymentAccounts.binance;
 
-  return (
-    <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-      {/* Ads Manager Top Header + Wallet Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/85 p-5">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-blue-400">
-            {bi('AM Boost Service · Meta Ads Manager Workspace', 'AM Boost Service · মেটা অ্যাডস ম্যানেজার ওয়ার্কস্পেস')}
-          </span>
-          <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-bold text-white">
-            <span>
-              {bi('Welcome,', 'স্বাগতম,')} {user.name} ({user.phone})
-            </span>
-            {resellerPct > 0 && (
-              <span className="rounded-full border border-indigo-400/50 bg-indigo-500/20 px-2.5 py-0.5 text-xs font-semibold text-indigo-200">
-                {bi('Reseller Partner', 'রিসেলার পার্টনার')} · {resellerPct}% {bi('OFF', 'ছাড়')}
-              </span>
-            )}
-          </h1>
-        </div>
+  const activePlatformMeta = PLATFORMS.find((p) => p.id === platform) || PLATFORMS[0];
+  const pendingOrdersCount = orders.filter(
+    (o) =>
+      o.status === 'Pending Verification' ||
+      o.status === 'Access Approved' ||
+      o.status === 'Flagged for Review'
+  ).length;
+  const activeOrdersCount = orders.filter((o) => o.status === 'Active/Running').length;
+  const completedOrdersCount = orders.filter((o) => o.status === 'Completed').length;
+  const remainingOrdersCount = orders.filter(
+    (o) => o.status !== 'Completed' && o.status !== 'Rejected'
+  ).length;
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2">
-            <Wallet className="h-5 w-5 text-emerald-400" />
-            <div>
-              <span className="block text-[10px] font-semibold uppercase text-emerald-300">
-                {bi('Wallet Balance', 'ওয়ালেট ব্যালেন্স')}
+  const totalToppedUpBDT = walletTxs
+    .filter((tx) => tx.type === 'deposit' && tx.status === 'Approved')
+    .reduce((sum, tx) => sum + tx.amountBDT, 0);
+  const totalWalletSpentBDT = walletTxs
+    .filter((tx) => tx.type === 'debit')
+    .reduce((sum, tx) => sum + tx.amountBDT, 0);
+  const pendingTopUpCount = walletTxs.filter(
+    (tx) => tx.type === 'deposit' && tx.status === 'Pending'
+  ).length;
+  const filteredWalletTxs = walletTxs.filter((tx) =>
+    walletHistoryFilter === 'all' ? true : tx.type === walletHistoryFilter
+  );
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      {/* Ads Manager Top Header + Wallet Bar */}
+      <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/85 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-wider text-blue-400">
+              {bi('AM Boost Service · Client Workspace', 'AM Boost Service · ক্লায়েন্ট ওয়ার্কস্পেস')}
+            </span>
+            <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-bold text-white">
+              <span>
+                {bi('Welcome,', 'স্বাগতম,')} {user.name} ({user.phone})
               </span>
-              <span className="text-base font-extrabold text-white">
-                ৳{walletBalanceBDT.toLocaleString()}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowTopUp((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500"
-            >
-              <PlusCircle className="h-3.5 w-3.5" />
-              <span>{showTopUp ? bi('Close', 'বন্ধ') : bi('Top Up', 'টাকা যোগ করুন')}</span>
-            </button>
+              {resellerPct > 0 && (
+                <span className="rounded-full border border-indigo-400/50 bg-indigo-500/20 px-2.5 py-0.5 text-xs font-semibold text-indigo-200">
+                  {bi('Reseller Partner', 'রিসেলার পার্টনার')} · {resellerPct}% {bi('OFF', 'ছাড়')}
+                </span>
+              )}
+            </h1>
           </div>
 
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2">
+              <Wallet className="h-5 w-5 text-emerald-400" />
+              <div>
+                <span className="block text-[10px] font-semibold uppercase text-emerald-300">
+                  {bi('Wallet Balance', 'ওয়ালেট ব্যালেন্স')}
+                </span>
+                <span className="text-base font-extrabold text-white">
+                  ৳{walletBalanceBDT.toLocaleString()}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  router.push(activeView === 'topup' ? '/dashboard' : '/dashboard?view=topup')
+                }
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500"
+              >
+                <PlusCircle className="h-3.5 w-3.5" />
+                <span>{bi('Top Up', 'টপআপ')}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const next = !(user.twoFactorEnabled !== false);
+                try {
+                  const res = await updateTwoFactorPreference(next);
+                  setUser(res.user);
+                } catch {
+                  // Ignore
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+                user.twoFactorEnabled !== false
+                  ? 'border-blue-500/40 bg-blue-500/10 text-blue-300'
+                  : 'border-slate-700 bg-slate-950 text-slate-400'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>
+                {user.twoFactorEnabled !== false
+                  ? bi('2-Step Gmail OTP: ON', '২-স্টেপ জিমেইল OTP: চালু')
+                  : bi('2-Step Gmail OTP: OFF', '২-স্টেপ জিমেইল OTP: বন্ধ')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadUserWorkspace(user._id)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-blue-500"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>{bi('Refresh', 'রিফ্রেশ')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Workspace Navigation Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3">
           <button
             type="button"
-            onClick={async () => {
-              const next = !(user.twoFactorEnabled !== false);
-              try {
-                const res = await updateTwoFactorPreference(next);
-                setUser(res.user);
-              } catch {
-                // Ignore
-              }
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
-              user.twoFactorEnabled !== false
-                ? 'border-blue-500/40 bg-blue-500/10 text-blue-300'
-                : 'border-slate-700 bg-slate-950 text-slate-400'
+            onClick={() => router.push('/dashboard')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeView === 'create'
+                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
+                : 'border border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700 hover:text-white'
             }`}
           >
-            <ShieldCheck className="h-3.5 w-3.5" />
+            <Layers className="h-3.5 w-3.5" />
             <span>
-              {user.twoFactorEnabled !== false
-                ? bi('2-Step Gmail OTP: ON', '২-স্টেপ জিমেইল OTP: চালু')
-                : bi('2-Step Gmail OTP: OFF', '২-স্টেপ জিমেইল OTP: বন্ধ')}
+              {hasFocusedService
+                ? bi(activePlatformMeta.label, activePlatformMeta.labelBn)
+                : bi('Agency Services & Boost', 'সার্ভিস বেছে নিন')}
             </span>
           </button>
 
           <button
             type="button"
-            onClick={() => void loadUserWorkspace(user._id)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-blue-500"
+            onClick={() => router.push('/dashboard?view=orders')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeView === 'orders'
+                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
+                : 'border border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700 hover:text-white'
+            }`}
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>{bi('Refresh', 'রিফ্রেশ')}</span>
+            <ClipboardList className="h-3.5 w-3.5" />
+            <span>{bi(`My Orders (${orders.length})`, `আমার অর্ডার (${orders.length})`)}</span>
+            {remainingOrdersCount > 0 && (
+              <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                {remainingOrdersCount} {bi('remaining', 'বাকি')}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => router.push('/dashboard?view=topup')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeView === 'topup'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/25'
+                : 'border border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700 hover:text-white'
+            }`}
+          >
+            <Wallet className="h-3.5 w-3.5" />
+            <span>
+              {bi(
+                `Top Up & Wallet (৳${walletBalanceBDT.toLocaleString()})`,
+                `টপআপ ও ওয়ালেট (৳${walletBalanceBDT.toLocaleString()})`
+              )}
+            </span>
           </button>
         </div>
       </div>
 
-      {/* Wallet Top-Up & History Panel */}
-      {showTopUp && (
-        <section className="grid gap-6 rounded-2xl border border-emerald-500/35 bg-slate-900/85 p-6 lg:grid-cols-2">
-          <form onSubmit={handleWalletDeposit} className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Wallet className="h-5 w-5 text-emerald-400" />
-              <h2 className="text-lg font-bold text-white">
-                {bi('Deposit Funds to AM Boost Wallet (1-Click Boosts)', 'AM Boost ওয়ালেটে টাকা জমা দিন (১-ক্লিক বুস্ট)')}
-              </h2>
+      {/* DEDICATED VIEW 1: WALLET TOP UP & HISTORY */}
+      {activeView === 'topup' && (
+        <div className="space-y-6">
+          {/* Wallet Summary Cards */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-emerald-500/35 bg-slate-900/85 p-4">
+              <span className="text-xs font-semibold text-emerald-300">
+                {bi('Available Balance', 'বর্তমান ব্যালেন্স')}
+              </span>
+              <p className="mt-1 text-2xl font-extrabold text-white">
+                ৳{walletBalanceBDT.toLocaleString()}
+              </p>
             </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-4">
+              <span className="text-xs font-semibold text-slate-400">
+                {bi('Total Approved Top Up', 'মোট যোগ হওয়া ব্যালেন্স')}
+              </span>
+              <p className="mt-1 text-2xl font-extrabold text-emerald-400">
+                +৳{totalToppedUpBDT.toLocaleString()}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-4">
+              <span className="text-xs font-semibold text-slate-400">
+                {bi('Total Spent on Orders', 'অর্ডারে মোট খরচ')}
+              </span>
+              <p className="mt-1 text-2xl font-extrabold text-amber-300">
+                -৳{totalWalletSpentBDT.toLocaleString()}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-4">
+              <span className="text-xs font-semibold text-slate-400">
+                {bi('Pending Top Up Requests', 'অপেক্ষমাণ টপআপ')}
+              </span>
+              <p className="mt-1 text-2xl font-extrabold text-blue-300">{pendingTopUpCount}</p>
+            </div>
+          </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+          {/* How to Top Up Guide */}
+          <section className="rounded-2xl border border-emerald-500/25 bg-slate-900/80 p-5">
+            <h2 className="text-sm font-bold text-white">
+              {bi('How to Top Up Your Wallet (3 Easy Steps)', 'ওয়ালেটে টপআপ করার সহজ নিয়ম (৩ ধাপ)')}
+            </h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5 text-xs text-slate-300">
+                <strong className="block text-emerald-300">
+                  {bi('1. Choose Method & Amount', '১. মাধ্যম ও পরিমাণ বেছে নিন')}
+                </strong>
+                {bi(
+                  'Select bKash, Nagad, Rocket, or Binance Pay below and send money to the shown agency number.',
+                  'নিচে bKash, Nagad, Rocket বা Binance Pay বেছে নিয়ে দেখানো নম্বরে টাকা পাঠান।'
+                )}
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5 text-xs text-slate-300">
+                <strong className="block text-emerald-300">
+                  {bi('2. Submit Sender & TrxID', '২. প্রেরক নম্বর ও TrxID জমা দিন')}
+                </strong>
+                {bi(
+                  'Enter your Sender Phone Number and Transaction ID (TrxID), then submit the request.',
+                  'আপনার যে নম্বর থেকে টাকা পাঠিয়েছেন সেটি এবং Transaction ID (TrxID) লিখে সাবমিট করুন।'
+                )}
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5 text-xs text-slate-300">
+                <strong className="block text-emerald-300">
+                  {bi('3. Auto Balance & Instant Boost', '৩. ব্যালেন্স যোগ ও অটো পেমেন্ট')}
+                </strong>
+                {bi(
+                  'Once Admin approves, funds appear in your wallet and automatically deduct whenever you place 1-click orders.',
+                  'অ্যাডমিন অ্যাপ্রুভ করলেই ব্যালেন্সে টাকা যোগ হবে এবং যেকোনো অর্ডারে ওয়ালেট থেকে অটোমেটিক কেটে নেওয়া যাবে।'
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Top Up Form + Complete Balance History */}
+          <section className="grid gap-6 rounded-2xl border border-emerald-500/35 bg-slate-900/85 p-6 lg:grid-cols-12">
+            <form onSubmit={handleWalletDeposit} className="space-y-4 lg:col-span-5">
+              <div className="flex items-center gap-2">
+                <Wallet className="h-5 w-5 text-emerald-400" />
+                <h2 className="text-lg font-bold text-white">
+                  {bi('Request Wallet Top Up', 'ওয়ালেটে টপআপ রিকোয়েস্ট পাঠান')}
+                </h2>
+              </div>
+
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">
-                  {bi('Amount (BDT ৳)', 'পরিমাণ (টাকা ৳)')}
-                </label>
+                <span className="mb-1.5 block text-xs font-medium text-slate-400">
+                  {bi('Quick Amount Presets (BDT)', 'দ্রুত পরিমাণ বেছে নিন (টাকা)')}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {['500', '1000', '2000', '5000', '10000'].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setDepositAmountBDT(amt)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                        depositAmountBDT === amt
+                          ? 'border-emerald-500 bg-emerald-600 text-white'
+                          : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-emerald-500/50'
+                      }`}
+                    >
+                      ৳{Number(amt).toLocaleString()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {bi('Amount (BDT ৳)', 'পরিমাণ (টাকা ৳)')}
+                  </label>
+                  <input
+                    type="number"
+                    min={50}
+                    required
+                    value={depositAmountBDT}
+                    onChange={(e) => setDepositAmountBDT(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {bi('Payment Method', 'পেমেন্ট মাধ্যম')}
+                  </label>
+                  <select
+                    value={depositMethod}
+                    onChange={(e) =>
+                      setDepositMethod(e.target.value as Exclude<PaymentMethod, 'Wallet'>)
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                  >
+                    {availableChannels
+                      .filter((c): c is Exclude<PaymentMethod, 'Wallet'> => c !== 'Wallet')
+                      .map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+                {bi('Send', 'পাঠান')} ৳{Number(depositAmountBDT || 0).toLocaleString()} {bi('to', '→')}{' '}
+                <strong>
+                  {depositMethod === 'bKash'
+                    ? settings.paymentAccounts.bkash
+                    : depositMethod === 'Nagad'
+                      ? settings.paymentAccounts.nagad
+                      : depositMethod === 'Rocket'
+                        ? settings.paymentAccounts.rocket
+                        : settings.paymentAccounts.binance}
+                </strong>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
                 <input
-                  type="number"
-                  min={50}
+                  type="text"
                   required
-                  value={depositAmountBDT}
-                  onChange={(e) => setDepositAmountBDT(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
+                  value={depositSender}
+                  onChange={(e) => setDepositSender(e.target.value)}
+                  placeholder={bi('Sender Phone / Wallet ID', 'প্রেরকের ফোন / ওয়ালেট আইডি')}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  required
+                  value={depositTrxId}
+                  onChange={(e) => setDepositTrxId(e.target.value)}
+                  placeholder="Transaction ID (TrxID)"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs uppercase text-white outline-none focus:border-emerald-500"
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">
-                  {bi('Payment Method', 'পেমেন্ট মাধ্যম')}
-                </label>
-                <select
-                  value={depositMethod}
-                  onChange={(e) =>
-                    setDepositMethod(e.target.value as Exclude<PaymentMethod, 'Wallet'>)
-                  }
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
-                >
-                  {availableChannels
-                    .filter((c): c is Exclude<PaymentMethod, 'Wallet'> => c !== 'Wallet')
-                    .map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                </select>
+
+              {depositNotice && (
+                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                  {depositNotice}
+                </div>
+              )}
+
+              {formError && (
+                <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                  {formError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={depositLoading}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                {depositLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{bi('Submit Top Up for Approval', 'টপআপ অ্যাপ্রুভালের জন্য জমা দিন')}</span>
+              </button>
+            </form>
+
+            <div className="space-y-3 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-white">
+                  {bi('Wallet History (Deposits & Deductions)', 'টপআপ ও ব্যালেন্স কাটার সম্পূর্ণ হিস্ট্রি')}
+                </h3>
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {(
+                    [
+                      { id: 'all', en: 'All', bn: 'সব' },
+                      { id: 'deposit', en: 'Top Ups (+)', bn: 'টপআপ (+)' },
+                      { id: 'debit', en: 'Spent (-)', bn: 'খরচ (-)' },
+                      { id: 'refund', en: 'Refunds', bn: 'রিফান্ড' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setWalletHistoryFilter(f.id)}
+                      className={`rounded-lg border px-2.5 py-1 font-semibold transition ${
+                        walletHistoryFilter === f.id
+                          ? 'border-emerald-500 bg-emerald-600 text-white'
+                          : 'border-slate-700 bg-slate-950 text-slate-300'
+                      }`}
+                    >
+                      {bi(f.en, f.bn)}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
-              Send ৳{Number(depositAmountBDT || 0).toLocaleString()} to{' '}
-              <strong>
-                {depositMethod === 'bKash'
-                  ? settings.paymentAccounts.bkash
-                  : depositMethod === 'Nagad'
-                    ? settings.paymentAccounts.nagad
-                    : depositMethod === 'Rocket'
-                      ? settings.paymentAccounts.rocket
-                      : settings.paymentAccounts.binance}
-              </strong>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                type="text"
-                required
-                value={depositSender}
-                onChange={(e) => setDepositSender(e.target.value)}
-                placeholder="Sender Phone / Wallet ID"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
-              />
-              <input
-                type="text"
-                required
-                value={depositTrxId}
-                onChange={(e) => setDepositTrxId(e.target.value)}
-                placeholder="Transaction ID (TrxID)"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs uppercase text-white outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            {depositNotice && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-                {depositNotice}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={depositLoading}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
-            >
-              {depositLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>{bi('Submit Deposit for Approval', 'অ্যাপ্রুভালের জন্য জমা দিন')}</span>
-            </button>
-          </form>
-
-          <div className="space-y-2">
-            <h3 className="text-sm font-bold text-white">
-              {bi('Recent Wallet Transactions', 'সাম্প্রতিক ওয়ালেট লেনদেন')}
-            </h3>
-            <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-              {walletTxs.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
-                  No wallet transactions yet.
-                </p>
-              ) : (
-                walletTxs.map((tx) => (
-                  <div
-                    key={tx._id}
-                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs"
-                  >
-                    <div>
-                      <span className="font-mono font-bold text-white">{tx.txId}</span>{' '}
-                      <span className="text-slate-400">
-                        · {tx.type.toUpperCase()} ({tx.paymentMethod})
-                      </span>
-                      <p className="text-[11px] text-slate-500">{tx.note}</p>
+              <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
+                {filteredWalletTxs.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
+                    {bi('No wallet transactions in this category yet.', 'এই ক্যাটাগরিতে এখনো কোনো লেনদেন নেই।')}
+                  </p>
+                ) : (
+                  filteredWalletTxs.map((tx) => (
+                    <div
+                      key={tx._id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-white">{tx.txId}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              tx.type === 'debit'
+                                ? 'bg-amber-500/15 text-amber-300'
+                                : tx.type === 'refund'
+                                  ? 'bg-cyan-500/15 text-cyan-300'
+                                  : 'bg-emerald-500/15 text-emerald-300'
+                            }`}
+                          >
+                            {tx.type === 'debit'
+                              ? bi('Order Deduction', 'অর্ডারে কাটা')
+                              : tx.type === 'refund'
+                                ? bi('Refund', 'রিফান্ড')
+                                : bi('Top Up', 'টপআপ')}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {tx.paymentMethod} · Trx: {tx.trxId}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-400">
+                          {tx.note || bi('Wallet balance transaction', 'ওয়ালেট ব্যালেন্স লেনদেন')}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-500">
+                          {new Date(tx.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p
+                          className={`text-sm font-extrabold ${
+                            tx.type === 'debit' ? 'text-amber-300' : 'text-emerald-400'
+                          }`}
+                        >
+                          {tx.type === 'debit' ? '-' : '+'}৳{tx.amountBDT.toLocaleString()}
+                        </p>
+                        <span
+                          className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                            tx.status === 'Approved'
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                              : tx.status === 'Rejected'
+                                ? 'border-red-500/40 bg-red-500/10 text-red-300'
+                                : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                          }`}
+                        >
+                          {tx.status}
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p
-                        className={`font-bold ${
-                          tx.type === 'debit' ? 'text-amber-300' : 'text-emerald-400'
-                        }`}
+                  ))
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* DEDICATED VIEW 2: MY ORDERS & LIVE STATUS */}
+      {activeView === 'orders' && (
+        <section
+          id="orders"
+          className="scroll-mt-20 space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-white">
+                {bi(
+                  'My Orders · Pending, Active, Completed & Remaining Status',
+                  'আমার অর্ডারসমূহ · পেন্ডিং, চলমান, সম্পন্ন ও বাকি অবস্থা'
+                )}
+              </h2>
+              <p className="text-xs text-slate-400">
+                {bi(
+                  `You have ${orders.length} total order(s) — ${remainingOrdersCount} remaining (${pendingOrdersCount} pending/processing, ${activeOrdersCount} running) and ${completedOrdersCount} completed.`,
+                  `মোট অর্ডার: ${orders.length}টি — বাকি আছে: ${remainingOrdersCount}টি (${pendingOrdersCount}টি পেন্ডিং/প্রক্রিয়াধীন, ${activeOrdersCount}টি চলমান) এবং সম্পন্ন হয়েছে: ${completedOrdersCount}টি।`
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-500"
+            >
+              <PlusCircle className="h-3.5 w-3.5" />
+              <span>{bi('New Service Order', 'নতুন অর্ডার করুন')}</span>
+            </button>
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            {(
+              [
+                {
+                  key: 'All',
+                  en: 'Total Orders',
+                  bn: 'মোট অর্ডার',
+                  count: orders.length,
+                  cls: 'border-slate-700 text-white',
+                },
+                {
+                  key: 'Processing',
+                  en: 'Pending / Processing',
+                  bn: 'পেন্ডিং / প্রক্রিয়াধীন',
+                  count: pendingOrdersCount,
+                  cls: 'border-amber-500/40 text-amber-300',
+                },
+                {
+                  key: 'Active',
+                  en: 'Active / Running',
+                  bn: 'চলমান (Active)',
+                  count: activeOrdersCount,
+                  cls: 'border-emerald-500/40 text-emerald-300',
+                },
+                {
+                  key: 'Completed',
+                  en: 'Completed',
+                  bn: 'সম্পন্ন (Completed)',
+                  count: completedOrdersCount,
+                  cls: 'border-blue-500/40 text-blue-300',
+                },
+              ] as const
+            ).map((box) => (
+              <button
+                key={box.key}
+                type="button"
+                onClick={() => setOrderSummaryFilter(box.key)}
+                className={`rounded-xl border bg-slate-950/85 p-3 text-left transition ${
+                  orderSummaryFilter === box.key
+                    ? 'ring-2 ring-blue-500 ' + box.cls
+                    : box.cls + ' hover:border-slate-600'
+                }`}
+              >
+                <span className="block text-[11px] text-slate-400">{bi(box.en, box.bn)}</span>
+                <span className="mt-0.5 block text-xl font-extrabold">{box.count}</span>
+              </button>
+            ))}
+            <div className="rounded-xl border border-indigo-500/40 bg-indigo-950/30 p-3 text-left">
+              <span className="block text-[11px] text-indigo-300">
+                {bi('Remaining to Complete', 'সম্পন্ন হওয়া বাকি')}
+              </span>
+              <span className="mt-0.5 block text-xl font-extrabold text-white">
+                {remainingOrdersCount}
+              </span>
+            </div>
+          </div>
+
+          {orders.length > 0 && (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {orders
+                .filter((o) => {
+                  if (orderSummaryFilter === 'Processing') {
+                    return (
+                      o.status === 'Pending Verification' ||
+                      o.status === 'Access Approved' ||
+                      o.status === 'Flagged for Review'
+                    );
+                  }
+                  if (orderSummaryFilter === 'Active') return o.status === 'Active/Running';
+                  if (orderSummaryFilter === 'Completed') return o.status === 'Completed';
+                  return true;
+                })
+                .map((ord) => (
+                  <div
+                    key={ord._id}
+                    className="flex flex-col justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-white">{ord.orderId}</span>
+                        <p className="font-semibold text-blue-300">
+                          {ord.platform} · {ord.serviceType}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_STYLE[ord.status]}`}
                       >
-                        {tx.type === 'debit' ? '-' : '+'}৳{tx.amountBDT.toLocaleString()}
-                      </p>
-                      <span className="text-[10px] text-slate-400">{tx.status}</span>
+                        {ord.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>
+                        ৳{ord.totalBDT.toLocaleString()} · {ord.paymentMethod}
+                      </span>
+                      {ord.animationSpec?.deliverableUrl ? (
+                        <a
+                          href={getAnimationDownloadUrl(ord.orderId)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-bold text-emerald-400 hover:underline"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>{bi('Download Video', 'ভিডিও ডাউনলোড')}</span>
+                        </a>
+                      ) : (
+                        <a href="#campaigns-table" className="font-semibold text-blue-400 hover:underline">
+                          {bi('Full Table ↓', 'বিস্তারিত ↓')}
+                        </a>
+                      )}
                     </div>
                   </div>
-                ))
-              )}
+                ))}
             </div>
+          )}
+        </section>
+      )}
+
+      {/* DEDICATED VIEW 3: SERVICE PICKER (WHEN NO SPECIFIC SERVICE SELECTED YET) */}
+      {activeView === 'create' && !hasFocusedService && (
+        <section className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/85 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-white">
+                {bi('Select an Agency Service to Open', 'যেকোনো একটি সার্ভিস বেছে নিন')}
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                {bi(
+                  'Click any service below to open only its dedicated form and options without extra clutter.',
+                  'নিচের যে সার্ভিসটি নিতে চান সেটিতে ক্লিক করুন — শুধুমাত্র সেই সার্ভিসের প্রয়োজনীয় অপশনগুলোই ওপেন হবে।'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard?view=orders')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-blue-500"
+            >
+              <ClipboardList className="h-3.5 w-3.5 text-blue-400" />
+              <span>
+                {bi(`Check My Orders (${orders.length})`, `আমার অর্ডার দেখুন (${orders.length})`)}
+              </span>
+            </button>
+          </div>
+
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {PLATFORMS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => router.push(`/dashboard?service=${encodeURIComponent(p.slug)}`)}
+                className="group flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-950/90 p-5 text-left transition hover:-translate-y-0.5 hover:border-blue-500/70 hover:bg-slate-900"
+              >
+                <div>
+                  <span className="inline-block rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[10px] font-bold text-blue-300">
+                    {p.sub}
+                  </span>
+                  <h3 className="mt-2.5 text-base font-bold text-white group-hover:text-blue-300">
+                    {bi(p.label, p.labelBn)}
+                  </h3>
+                </div>
+                <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-blue-400">
+                  <span>{bi('Open This Service →', 'এই সার্ভিসটি খুলুন →')}</span>
+                </span>
+              </button>
+            ))}
           </div>
         </section>
       )}
 
-      {/* Active & Processing Services Summary (Top Visibility) */}
-      <section
-        id="orders"
-        className="scroll-mt-20 space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-white">
-              {bi(
-                'Your Ordered Services & Processing Status',
-                'আপনার নেওয়া সার্ভিস ও প্রক্রিয়াধীন অবস্থা'
-              )}
-            </h2>
-            <p className="text-xs text-slate-400">
-              {bi(
-                'Quick view of your Facebook Boosts, Followers/Likes/Views, Group Promos, and Animation Videos currently processing or active.',
-                'আপনার কোন কোন বুস্ট, ফলোয়ার, লাইক/রিঅ্যাকশন, ভিউজ বা অ্যানিমেশন ভিডিও প্রক্রিয়াধীন বা চালু আছে তা এখানে দেখুন।'
-              )}
-            </p>
-          </div>
-          <a
-            href="#campaigns-table"
-            className="text-xs font-semibold text-blue-400 hover:underline"
-          >
-            {bi('Full Ads Table & Metrics ↓', 'সম্পূর্ণ টেবিল ও মেট্রিক্স ↓')}
-          </a>
-        </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-4">
-          {(
-            [
-              {
-                key: 'All',
-                en: 'All Orders',
-                bn: 'মোট অর্ডার',
-                count: orders.length,
-                cls: 'border-slate-700 text-white',
-              },
-              {
-                key: 'Processing',
-                en: 'Pending / Processing',
-                bn: 'প্রক্রিয়াধীন',
-                count: orders.filter(
-                  (o) =>
-                    o.status === 'Pending Verification' ||
-                    o.status === 'Access Approved' ||
-                    o.status === 'Flagged for Review'
-                ).length,
-                cls: 'border-amber-500/40 text-amber-300',
-              },
-              {
-                key: 'Active',
-                en: 'Active / Running',
-                bn: 'চলমান (Active)',
-                count: orders.filter((o) => o.status === 'Active/Running').length,
-                cls: 'border-emerald-500/40 text-emerald-300',
-              },
-              {
-                key: 'Completed',
-                en: 'Completed',
-                bn: 'সম্পন্ন',
-                count: orders.filter((o) => o.status === 'Completed').length,
-                cls: 'border-blue-500/40 text-blue-300',
-              },
-            ] as const
-          ).map((box) => (
+      {/* FOCUSED SINGLE SERVICE VIEW */}
+      {activeView === 'create' && hasFocusedService && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-500/35 bg-blue-950/20 px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <Target className="h-5 w-5 text-blue-400" />
+              <div>
+                <p className="text-sm font-bold text-white">
+                  {bi(activePlatformMeta.label, activePlatformMeta.labelBn)}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {bi(
+                    'Focused workspace — showing only the options needed for this service.',
+                    'শুধুমাত্র এই সার্ভিসের জন্য প্রয়োজনীয় অপশনগুলো দেখানো হচ্ছে।'
+                  )}
+                </p>
+              </div>
+            </div>
             <button
-              key={box.key}
               type="button"
-              onClick={() => setOrderSummaryFilter(box.key)}
-              className={`rounded-xl border bg-slate-950/85 p-3 text-left transition ${
-                orderSummaryFilter === box.key
-                  ? 'ring-2 ring-blue-500 ' + box.cls
-                  : box.cls + ' hover:border-slate-600'
-              }`}
+              onClick={() => router.push('/dashboard')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-blue-500 hover:text-white"
             >
-              <span className="block text-[11px] text-slate-400">{bi(box.en, box.bn)}</span>
-              <span className="mt-0.5 block text-xl font-extrabold">{box.count}</span>
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{bi('Switch Service', 'অন্য সার্ভিস দেখুন')}</span>
             </button>
-          ))}
-        </div>
-
-        {orders.length > 0 && (
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {orders
-              .filter((o) => {
-                if (orderSummaryFilter === 'Processing') {
-                  return (
-                    o.status === 'Pending Verification' ||
-                    o.status === 'Access Approved' ||
-                    o.status === 'Flagged for Review'
-                  );
-                }
-                if (orderSummaryFilter === 'Active') return o.status === 'Active/Running';
-                if (orderSummaryFilter === 'Completed') return o.status === 'Completed';
-                return true;
-              })
-              .slice(0, 6)
-              .map((ord) => (
-                <div
-                  key={ord._id}
-                  className="flex flex-col justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="font-mono font-bold text-white">{ord.orderId}</span>
-                      <p className="font-semibold text-blue-300">
-                        {ord.platform} · {ord.serviceType}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_STYLE[ord.status]}`}
-                    >
-                      {ord.status}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>
-                      ৳{ord.totalBDT.toLocaleString()} · {ord.paymentMethod}
-                    </span>
-                    {ord.animationSpec?.deliverableUrl ? (
-                      <a
-                        href={getAnimationDownloadUrl(ord.orderId)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-bold text-emerald-400 hover:underline"
-                      >
-                        <Download className="h-3 w-3" />
-                        <span>{bi('Download Video', 'ভিডিও ডাউনলোড')}</span>
-                      </a>
-                    ) : (
-                      <a href="#campaigns-table" className="font-semibold text-blue-400 hover:underline">
-                        {bi('Details →', 'বিস্তারিত →')}
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
           </div>
-        )}
-      </section>
 
       {/* 1. Page Access & Visual Tutorial Box (Only shown for Facebook Ads Campaign & Boost) */}
       {platform === 'Facebook Boost' && (
@@ -1317,7 +1716,13 @@ function DashboardContent() {
                         'Order Animation & Facebook Reels Video',
                         'অ্যানিমেশন ও ফেসবুক রিলস ভিডিও তৈরি অর্ডার'
                       )
-                    : bi('Create Campaign · Ads Manager Builder', 'নতুন ক্যাম্পেইন তৈরি করুন · Ads Manager')}
+                    : platform === 'YouTube Boost'
+                      ? bi('YouTube Video & Channel Boost Builder', 'ইউটিউব ভিডিও ও চ্যানেল বুস্ট')
+                      : platform === 'TikTok Boost'
+                        ? bi('TikTok Spark & Viral Boost Builder', 'টিকটক স্পার্ক ও ভাইরাল বুস্ট')
+                        : platform === 'Combo Packages'
+                          ? bi('Combo Packages Builder', 'কম্বো প্যাকেজ অর্ডার')
+                          : bi('Facebook Ads Campaign & Boost Builder', 'ফেসবুক অ্যাডস ও বুস্ট তৈরি করুন')}
             </h2>
           </div>
           <span className="text-xs text-slate-400">
@@ -1336,33 +1741,6 @@ function DashboardContent() {
               </>
             )}
           </span>
-        </div>
-
-        {/* Platform Selector */}
-        <div>
-          <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-            {bi('Platform & Service', 'প্ল্যাটফর্ম ও সার্ভিস')}
-          </span>
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-            {PLATFORMS.map((p) => {
-              const active = platform === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setPlatform(p.id)}
-                  className={`rounded-xl border p-3 text-left transition ${
-                    active
-                      ? 'border-blue-500 bg-blue-600/20 text-white'
-                      : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="text-xs font-bold leading-snug">{bi(p.label, p.labelBn)}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">{p.sub}</div>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {/* FOCUSED SERVICE 1: FOLLOWERS / LIKES / VIEWS */}
@@ -1723,16 +2101,26 @@ function DashboardContent() {
               <div className="grid gap-4 lg:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              {bi('Campaign Objective (Facebook Style)', 'ক্যাম্পেইনের লক্ষ্য (ফেসবুক স্টাইল)')}
+              {platform === 'YouTube Boost'
+                ? bi('YouTube Campaign Goal', 'ইউটিউব ক্যাম্পেইনের লক্ষ্য')
+                : platform === 'TikTok Boost'
+                  ? bi('TikTok Campaign Goal', 'টিকটক ক্যাম্পেইনের লক্ষ্য')
+                  : bi('Campaign Objective (Facebook Style)', 'ক্যাম্পেইনের লক্ষ্য (ফেসবুক স্টাইল)')}
             </label>
             <select
               value={objective}
               onChange={(e) => setObjective(e.target.value as CampaignObjective)}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
             >
-              {OBJECTIVES.map((obj) => (
-                <option key={obj} value={obj}>
-                  {obj}
+              {(
+                PLATFORM_OBJECTIVE_OPTIONS[
+                  (platform in PLATFORM_OBJECTIVE_OPTIONS
+                    ? platform
+                    : 'Facebook Boost') as keyof typeof PLATFORM_OBJECTIVE_OPTIONS
+                ] || PLATFORM_OBJECTIVE_OPTIONS['Facebook Boost']
+              ).map((obj) => (
+                <option key={obj.value} value={obj.value}>
+                  {bi(obj.en, obj.bn)}
                 </option>
               ))}
             </select>
@@ -1740,28 +2128,49 @@ function DashboardContent() {
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              {bi('Format / Package Note', 'ফরম্যাট / প্যাকেজ নোট')}
+              {platform === 'YouTube Boost'
+                ? bi('YouTube Boost Format', 'ইউটিউব বুস্ট ধরন')
+                : platform === 'TikTok Boost'
+                  ? bi('TikTok Boost Format', 'টিকটক বুস্ট ধরন')
+                  : bi('Format / Package Note', 'ফরম্যাট / প্যাকেজ নোট')}
             </label>
-            <input
-              type="text"
-              value={
-                platform === 'Combo Packages' && selectedCombo
-                  ? selectedCombo.name
-                  : serviceType
-              }
-              disabled={platform === 'Combo Packages'}
-              onChange={(e) => setServiceType(e.target.value)}
-              placeholder={bi(
-                'e.g. Video Boost / 5K Followers / Job Ad',
-                'যেমন: ভিডিও বুস্ট / ৫হাজার ফলোয়ার / জব অ্যাড'
-              )}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500 disabled:opacity-70"
-            />
+            {platform === 'Facebook Boost' ||
+            platform === 'YouTube Boost' ||
+            platform === 'TikTok Boost' ? (
+              <select
+                value={serviceType}
+                onChange={(e) => setServiceType(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+              >
+                {PLATFORM_FORMAT_PRESETS[platform].map((fmt) => (
+                  <option key={fmt} value={fmt}>
+                    {fmt}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={
+                  platform === 'Combo Packages' && selectedCombo
+                    ? selectedCombo.name
+                    : serviceType
+                }
+                disabled={platform === 'Combo Packages'}
+                onChange={(e) => setServiceType(e.target.value)}
+                placeholder={bi('Package / Format', 'প্যাকেজ / ফরম্যাট')}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500 disabled:opacity-70"
+              />
+            )}
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              {bi('Post / Video / Page URL *', 'পোস্ট / ভিডিও / পেজ লিংক *')}
+              {platform === 'YouTube Boost'
+                ? bi('YouTube Video / Shorts / Channel URL *', 'ইউটিউব ভিডিও / শর্টস / চ্যানেল লিংক *')
+                : platform === 'TikTok Boost'
+                  ? bi('TikTok Video / Profile URL *', 'টিকটক ভিডিও / প্রোফাইল লিংক *')
+                  : bi('Facebook Post / Video / Page URL *', 'ফেসবুক পোস্ট / ভিডিও / পেজ লিংক *')}
             </label>
             <div className="relative">
               <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -1770,10 +2179,13 @@ function DashboardContent() {
                 required
                 value={postUrl}
                 onChange={(e) => setPostUrl(e.target.value)}
-                placeholder={bi(
-                  'Paste Facebook / TikTok / YouTube link...',
-                  'ফেসবুক / টিকটক / ইউটিউব পোস্টের লিংক পেস্ট করুন...'
-                )}
+                placeholder={
+                  platform === 'YouTube Boost'
+                    ? 'https://www.youtube.com/watch?v=...'
+                    : platform === 'TikTok Boost'
+                      ? 'https://www.tiktok.com/@username/video/...'
+                      : 'https://www.facebook.com/...'
+                }
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
               />
             </div>
@@ -2357,8 +2769,15 @@ function DashboardContent() {
           </div>
         )}
         {formSuccess && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-300">
-            {formSuccess}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-300">
+            <span>{formSuccess}</span>
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard?view=orders')}
+              className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-500"
+            >
+              {bi('View Order Status →', 'অর্ডার স্ট্যাটাস দেখুন →')}
+            </button>
           </div>
         )}
 
@@ -2391,6 +2810,28 @@ function DashboardContent() {
         </button>
       </form>
 
+          {/* Boost Planning Tools (Shown cleanly below only for Ad Boost Campaigns) */}
+          {platform !== 'FB Followers' &&
+            platform !== 'Group Promotion' &&
+            platform !== 'Animation Video' && (
+              <div className="space-y-6">
+                <LiveReachCalculator usdRate={settings.usdRate} />
+                <AiAdCopyGenerator
+                  defaultPlatform={platform}
+                  defaultObjective={objective}
+                  onAttachAdCopy={(copyText) => {
+                    setAttachedAdCopy(copyText);
+                    setFormSuccess('AI Ad Copy attached to your Campaign Builder above!');
+                  }}
+                />
+              </div>
+            )}
+        </>
+      )}
+
+      {/* ORDERS TAB: PERFORMANCE CHART + LIVE TABLE + DIRECT CHAT */}
+      {activeView === 'orders' && (
+        <>
       {/* Graphical Ads Performance Canvas */}
       <AdsPerformanceChart orders={orders} />
 
@@ -2740,23 +3181,8 @@ function DashboardContent() {
           </button>
         </form>
       </section>
-
-      {/* Boost Planning Tools (Shown cleanly below for Ad Boost Campaigns) */}
-      {platform !== 'FB Followers' &&
-        platform !== 'Group Promotion' &&
-        platform !== 'Animation Video' && (
-          <div className="space-y-6">
-            <LiveReachCalculator usdRate={settings.usdRate} />
-            <AiAdCopyGenerator
-              defaultPlatform={platform}
-              defaultObjective={objective}
-              onAttachAdCopy={(copyText) => {
-                setAttachedAdCopy(copyText);
-                setFormSuccess('AI Ad Copy attached to your Campaign Builder above!');
-              }}
-            />
-          </div>
-        )}
+        </>
+      )}
     </div>
   );
 }

@@ -940,6 +940,204 @@ app.patch(
   }
 );
 
+app.put(
+  '/api/auth/change-password',
+  requireDatabase,
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { currentPassword, newPassword } = req.body ?? {};
+      if (
+        !currentPassword ||
+        typeof currentPassword !== 'string' ||
+        !newPassword ||
+        typeof newPassword !== 'string'
+      ) {
+        res.status(400).json({
+          success: false,
+          message: 'Current password and new password are required.',
+        });
+        return;
+      }
+
+      if (newPassword.length < 6) {
+        res.status(400).json({
+          success: false,
+          message: 'New password must be at least 6 characters long.',
+        });
+        return;
+      }
+
+      const user = await User.findById(req.user!.userId);
+      if (!user) {
+        res.status(404).json({ success: false, message: 'User not found.' });
+        return;
+      }
+
+      const matches = await bcrypt.compare(currentPassword, user.password);
+      if (!matches) {
+        res.status(401).json({ success: false, message: 'Current password is incorrect.' });
+        return;
+      }
+
+      user.password = await bcrypt.hash(newPassword, 10);
+      await user.save();
+
+      res.json({
+        success: true,
+        message: 'Password updated successfully.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/forgot-password/request-otp',
+  requireDatabase,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { identifier, email } = req.body ?? {};
+      const key = String(identifier ?? email ?? '').trim();
+      if (!key) {
+        res.status(400).json({
+          success: false,
+          message: 'Registered Gmail address or phone number is required.',
+        });
+        return;
+      }
+
+      const user = await User.findOne({
+        $or: [{ email: key.toLowerCase() }, { phone: key }],
+      });
+
+      if (!user) {
+        res.status(404).json({
+          success: false,
+          message: 'No account found with this email or phone number.',
+        });
+        return;
+      }
+
+      if (user.isBanned) {
+        res.status(403).json({
+          success: false,
+          message: 'This account has been suspended by AM Boost Service Admin.',
+        });
+        return;
+      }
+
+      const otpResult = await issueAndDeliverOtp({
+        email: user.email,
+        purpose: 'password-reset',
+        recipientName: user.name,
+        userId: String(user._id),
+      });
+
+      res.json({ success: true, ...otpResult });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/forgot-password/resend-otp',
+  requireDatabase,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { otpSessionId } = req.body ?? {};
+      if (!otpSessionId || !mongoose.Types.ObjectId.isValid(String(otpSessionId))) {
+        res.status(400).json({ success: false, message: 'Invalid OTP session ID.' });
+        return;
+      }
+
+      const existing = await OtpCode.findById(otpSessionId);
+      if (!existing || existing.purpose !== 'password-reset' || !existing.userId) {
+        res.status(404).json({
+          success: false,
+          message: 'Password reset session expired. Please request a new OTP.',
+        });
+        return;
+      }
+
+      const elapsedMs = Date.now() - existing.lastSentAt.getTime();
+      if (elapsedMs < 25000) {
+        const waitSec = Math.ceil((25000 - elapsedMs) / 1000);
+        res.status(429).json({
+          success: false,
+          message: `Please wait ${waitSec}s before requesting another OTP.`,
+        });
+        return;
+      }
+
+      const user = await User.findById(existing.userId);
+      if (!user || user.isBanned) {
+        res.status(403).json({ success: false, message: 'Account unavailable.' });
+        return;
+      }
+
+      const otpResult = await issueAndDeliverOtp({
+        email: user.email,
+        purpose: 'password-reset',
+        recipientName: user.name,
+        userId: String(user._id),
+      });
+
+      res.json({ success: true, ...otpResult });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/forgot-password/verify-reset',
+  requireDatabase,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { otpSessionId, otp, newPassword } = req.body ?? {};
+      if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+        res.status(400).json({
+          success: false,
+          message: 'New password must be at least 6 characters long.',
+        });
+        return;
+      }
+
+      const check = await verifyOtpSessionRecord(
+        String(otpSessionId || ''),
+        String(otp || ''),
+        'password-reset'
+      );
+
+      if (!check.ok) {
+        res.status(check.status).json({ success: false, message: check.message });
+        return;
+      }
+
+      const user = await User.findById(check.record.userId);
+      if (!user || user.isBanned) {
+        await check.record.deleteOne();
+        res.status(403).json({ success: false, message: 'Account unavailable.' });
+        return;
+      }
+
+      user.password = await bcrypt.hash(newPassword, 10);
+      await user.save();
+      await check.record.deleteOne();
+
+      res.json({
+        success: true,
+        message: 'Password reset successful! You can now log in with your new password.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 app.get(
   '/api/auth/me',
   requireDatabase,

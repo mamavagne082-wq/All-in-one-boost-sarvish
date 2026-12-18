@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ClipboardList,
@@ -63,14 +63,20 @@ const SIDEBAR_LINKS = [
   { href: '/#services', en: 'Agency Services', bn: 'আমাদের সার্ভিসসমূহ', icon: Layers },
   { href: '/dashboard', en: 'Ad Manager & Create', bn: 'অ্যাড ম্যানেজার', icon: LayoutDashboard },
   {
-    href: '/dashboard#orders',
-    en: 'Active & Processing',
-    bn: 'প্রক্রিয়াধীন ও অর্ডারসমূহ',
+    href: '/dashboard?view=orders',
+    en: 'Orders & Status',
+    bn: 'অর্ডার (স্ট্যাটাস)',
     icon: ClipboardList,
+  },
+  {
+    href: '/dashboard?view=topup',
+    en: 'Top Up & Wallet',
+    bn: 'টপআপ ও ওয়ালেট',
+    icon: Wallet,
   },
   { href: '/faq', en: 'FAQ & Guidelines', bn: 'গাইডলাইন ও FAQ', icon: HelpCircle },
   { href: '/help', en: '24/7 Help Service', bn: '২৪/৭ হেল্প সার্ভিস', icon: Headphones },
-  { href: '/settings', en: 'Settings', bn: 'সেটিংস', icon: Settings },
+  { href: '/settings', en: 'Profile & Settings', bn: 'প্রোফাইল ও সেটিংস', icon: Settings },
 ];
 
 const ADMIN_SIDEBAR_LINKS = [
@@ -89,6 +95,79 @@ const ADMIN_SIDEBAR_LINKS = [
   { href: '/settings', en: 'Admin Account & OTP', bn: 'অ্যাডমিন অ্যাকাউন্ট', icon: ShieldCheck },
   { href: '/', en: 'Public Website', bn: 'পাবলিক ওয়েবসাইট দেখুন', icon: Globe },
 ];
+
+function checkNavItemActive(
+  href: string,
+  pathname: string,
+  searchParams: URLSearchParams | null
+): boolean {
+  if (href === '/') return pathname === '/';
+  if (href.includes('#')) return false;
+  const [rawPath, rawQuery] = href.split('?');
+  if (pathname !== rawPath) return false;
+  if (!rawQuery) {
+    if (rawPath === '/dashboard') {
+      const view = searchParams?.get('view');
+      return view !== 'orders' && view !== 'topup';
+    }
+    if (rawPath === '/admin') {
+      return !searchParams?.get('tab');
+    }
+    return true;
+  }
+  const targetParams = new URLSearchParams(rawQuery);
+  for (const [k, v] of targetParams.entries()) {
+    if (searchParams?.get(k) !== v) return false;
+  }
+  return true;
+}
+
+function SidebarNavItems({
+  items,
+  pathname,
+  variant,
+  onNavigate,
+}: {
+  items: typeof SIDEBAR_LINKS;
+  pathname: string;
+  variant: 'desktop' | 'mobile';
+  onNavigate?: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const { bi } = usePreferences();
+
+  return (
+    <>
+      {items.map((item) => {
+        const Icon = item.icon;
+        const isActive = checkNavItemActive(item.href, pathname, searchParams);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={
+              variant === 'desktop'
+                ? `flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                    isActive
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                      : 'text-slate-300 hover:bg-slate-900 hover:text-white'
+                  }`
+                : `flex items-center gap-3 rounded-xl px-4 py-3 text-base font-semibold transition ${
+                    isActive
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-200 hover:bg-slate-900 hover:text-white'
+                  }`
+            }
+          >
+            <Icon className={variant === 'desktop' ? 'h-4 w-4 shrink-0' : 'h-5 w-5 text-blue-400'} />
+            <span>{bi(item.en, item.bn)}</span>
+          </Link>
+        );
+      })}
+    </>
+  );
+}
 
 export function AppShell({
   children,
@@ -343,7 +422,25 @@ export function AppShell({
                                 className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-slate-200 hover:bg-slate-800 hover:text-white"
                               >
                                 <LayoutDashboard className="h-4 w-4 text-blue-400" />
-                                <span>{bi('Ad Manager & Orders', 'অ্যাড ম্যানেজার ও অর্ডার')}</span>
+                                <span>{bi('Ad Manager & Create', 'অ্যাড ম্যানেজার')}</span>
+                              </Link>
+
+                              <Link
+                                href="/dashboard?view=orders"
+                                onClick={() => setProfileOpen(false)}
+                                className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-slate-200 hover:bg-slate-800 hover:text-white"
+                              >
+                                <ClipboardList className="h-4 w-4 text-cyan-400" />
+                                <span>{bi('My Orders & Status', 'আমার অর্ডার ও স্ট্যাটাস')}</span>
+                              </Link>
+
+                              <Link
+                                href="/dashboard?view=topup"
+                                onClick={() => setProfileOpen(false)}
+                                className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-slate-200 hover:bg-slate-800 hover:text-white"
+                              >
+                                <Wallet className="h-4 w-4 text-emerald-400" />
+                                <span>{bi('Top Up & Wallet History', 'টপআপ ও ওয়ালেট হিস্ট্রি')}</span>
                               </Link>
 
                               <Link
@@ -489,34 +586,19 @@ export function AppShell({
               )}
 
               <nav className="flex flex-col space-y-1">
-                {(user
-                  ? user.role === 'admin'
-                    ? ADMIN_SIDEBAR_LINKS
-                    : SIDEBAR_LINKS
-                  : PUBLIC_NAV_LINKS
-                ).map((item) => {
-                  const Icon = item.icon;
-                  const cleanHref = item.href.split('#')[0] || '/';
-                  const isActive =
-                    item.href === '/'
-                      ? pathname === '/'
-                      : !item.href.includes('#') && pathname === cleanHref;
-
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                        isActive
-                          ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                          : 'text-slate-300 hover:bg-slate-900 hover:text-white'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{bi(item.en, item.bn)}</span>
-                    </Link>
-                  );
-                })}
+                <Suspense fallback={null}>
+                  <SidebarNavItems
+                    items={
+                      user
+                        ? user.role === 'admin'
+                          ? ADMIN_SIDEBAR_LINKS
+                          : SIDEBAR_LINKS
+                        : PUBLIC_NAV_LINKS
+                    }
+                    pathname={pathname}
+                    variant="desktop"
+                  />
+                </Suspense>
               </nav>
 
               <div className="border-t border-slate-800 pt-3">
@@ -593,35 +675,20 @@ export function AppShell({
             </div>
 
             <nav className="flex flex-col space-y-1.5">
-              {(user
-                ? user.role === 'admin'
-                  ? ADMIN_SIDEBAR_LINKS
-                  : SIDEBAR_LINKS
-                : PUBLIC_NAV_LINKS
-              ).map((item) => {
-                const Icon = item.icon;
-                const cleanHref = item.href.split('#')[0] || '/';
-                const isActive =
-                  item.href === '/'
-                    ? pathname === '/'
-                    : !item.href.includes('#') && pathname === cleanHref;
-
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={closeMobile}
-                    className={`flex items-center gap-3 rounded-xl px-4 py-3 text-base font-semibold transition ${
-                      isActive
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-200 hover:bg-slate-900 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-5 w-5 text-blue-400" />
-                    <span>{bi(item.en, item.bn)}</span>
-                  </Link>
-                );
-              })}
+              <Suspense fallback={null}>
+                <SidebarNavItems
+                  items={
+                    user
+                      ? user.role === 'admin'
+                        ? ADMIN_SIDEBAR_LINKS
+                        : SIDEBAR_LINKS
+                      : PUBLIC_NAV_LINKS
+                  }
+                  pathname={pathname}
+                  variant="mobile"
+                  onNavigate={closeMobile}
+                />
+              </Suspense>
 
               {!user && (
                 <Link

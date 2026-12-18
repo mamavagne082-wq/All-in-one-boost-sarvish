@@ -331,9 +331,17 @@ export async function sendOtpViaGmail(params: {
   const httpsCfg = getHttpsDeliveryConfig();
 
   const actionTitleEn =
-    purpose === 'signup' ? 'Complete Your Sign Up' : '2-Step Login Verification';
+    purpose === 'signup'
+      ? 'Complete Your Sign Up'
+      : purpose === 'password-reset'
+        ? 'Reset Your Password'
+        : '2-Step Login Verification';
   const actionTitleBn =
-    purpose === 'signup' ? 'সাইন আপ ভেরিফিকেশন কোড' : 'টু-স্টেপ লগইন ভেরিফিকেশন কোড';
+    purpose === 'signup'
+      ? 'সাইন আপ ভেরিফিকেশন কোড'
+      : purpose === 'password-reset'
+        ? 'পাসওয়ার্ড রিসেট ভেরিফিকেশন কোড'
+        : 'টু-স্টেপ লগইন ভেরিফিকেশন কোড';
   const timeTag = new Date().toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',

@@ -611,6 +611,53 @@ export async function fetchCurrentUser(): Promise<{ success: boolean; user: Auth
   return handleJson(res);
 }
 
+export async function changePassword(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/change-password`, {
+    method: 'PUT',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function requestForgotPasswordOtp(payload: {
+  identifier: string;
+}): Promise<OtpChallengeResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/forgot-password/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function resendForgotPasswordOtp(
+  otpSessionId: string
+): Promise<OtpChallengeResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/forgot-password/resend-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ otpSessionId }),
+  });
+  return handleJson(res);
+}
+
+export async function verifyForgotPasswordReset(payload: {
+  otpSessionId: string;
+  otp: string;
+  newPassword: string;
+}): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/forgot-password/verify-reset`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
 // Settings
 export async function fetchSettings(): Promise<{ success: boolean; settings: AgencySettings }> {
   const res = await fetch(`${API_BASE_URL}/api/settings`, { cache: 'no-store' });

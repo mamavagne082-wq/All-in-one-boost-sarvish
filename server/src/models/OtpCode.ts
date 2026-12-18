@@ -1,6 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-export type OtpPurpose = 'signup' | 'login';
+export type OtpPurpose = 'signup' | 'login' | 'password-reset';
 
 export interface IOtpCode extends Document {
   email: string;
@@ -30,7 +30,7 @@ const OtpCodeSchema = new Schema<IOtpCode>(
     },
     purpose: {
       type: String,
-      enum: ['signup', 'login'],
+      enum: ['signup', 'login', 'password-reset'],
       required: true,
     },
     codeHash: {

@@ -8,6 +8,7 @@ import {
   KeyRound,
   Languages,
   Loader2,
+  Lock,
   LogOut,
   Mail,
   Moon,
@@ -18,8 +19,10 @@ import {
   Wallet,
 } from 'lucide-react';
 import { usePreferences } from '@/components/AppPreferencesProvider';
+import { PasswordInput } from '@/components/PasswordInput';
 import {
   AuthUser,
+  changePassword,
   clearStoredSession,
   fetchCurrentUser,
   getStoredToken,
@@ -35,6 +38,11 @@ export default function UserSettingsPage() {
   const [saving2fa, setSaving2fa] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,6 +98,51 @@ export default function UserSettingsPage() {
   function handleLogout() {
     clearStoredSession();
     router.push('/login');
+  }
+
+  async function handleChangePassword(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setNotice(null);
+    setError(null);
+    if (newPassword.length < 6) {
+      setError(
+        bi(
+          'New password must be at least 6 characters long.',
+          'নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।'
+        )
+      );
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError(
+        bi(
+          'New password and confirm password do not match.',
+          'নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মেলেনি।'
+        )
+      );
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      await changePassword({ currentPassword, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setNotice(
+        bi(
+          'Your password has been updated successfully.',
+          'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।'
+        )
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : bi('Failed to update password.', 'পাসওয়ার্ড পরিবর্তন করা যায়নি।')
+      );
+    } finally {
+      setSavingPassword(false);
+    }
   }
 
   if (loading) {
@@ -193,12 +246,76 @@ export default function UserSettingsPage() {
             </span>
           </div>
           <Link
-            href="/dashboard"
+            href="/dashboard?view=topup"
             className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
           >
-            <span>{bi('Top Up or Use Wallet in Ad Manager', 'অ্যাড ম্যানেজারে টাকা ব্যবহার/যোগ করুন')}</span>
+            <span>{bi('Open Top Up & Wallet History', 'টপআপ ও ওয়ালেট হিস্ট্রি খুলুন')}</span>
           </Link>
         </div>
+      </section>
+
+      {/* Change Password */}
+      <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Lock className="h-5 w-5 text-blue-400" />
+            <h2 className="text-base font-bold text-white">
+              {bi('Change Account Password', 'অ্যাকাউন্টের পাসওয়ার্ড পরিবর্তন করুন')}
+            </h2>
+          </div>
+          <Link href="/login?forgot=1" className="text-xs font-semibold text-blue-400 hover:underline">
+            {bi('Forgot current password? Reset via Gmail OTP', 'বর্তমান পাসওয়ার্ড ভুলে গেছেন? রিসেট করুন')}
+          </Link>
+        </div>
+
+        <form onSubmit={handleChangePassword} className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label htmlFor="currentPassword" className="mb-1 block text-xs font-medium text-slate-300">
+              {bi('Current Password', 'বর্তমান পাসওয়ার্ড')}
+            </label>
+            <PasswordInput
+              id="currentPassword"
+              required
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={setCurrentPassword}
+            />
+          </div>
+          <div>
+            <label htmlFor="newPassword" className="mb-1 block text-xs font-medium text-slate-300">
+              {bi('New Password (min 6)', 'নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)')}
+            </label>
+            <PasswordInput
+              id="newPassword"
+              required
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={setNewPassword}
+            />
+          </div>
+          <div>
+            <label htmlFor="confirmPassword" className="mb-1 block text-xs font-medium text-slate-300">
+              {bi('Confirm New Password', 'নতুন পাসওয়ার্ড নিশ্চিত করুন')}
+            </label>
+            <PasswordInput
+              id="confirmPassword"
+              required
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={setConfirmPassword}
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <button
+              type="submit"
+              disabled={savingPassword}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-60"
+            >
+              {savingPassword && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>{bi('Update Password', 'পাসওয়ার্ড আপডেট করুন')}</span>
+            </button>
+          </div>
+        </form>
       </section>
 
       {/* Preferences & Security */}
