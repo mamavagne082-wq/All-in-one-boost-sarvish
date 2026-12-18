@@ -38,7 +38,6 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
-import { AdsPerformanceChart } from '@/components/AdsPerformanceChart';
 import { AiAdCopyGenerator } from '@/components/AiAdCopyGenerator';
 import { usePreferences } from '@/components/AppPreferencesProvider';
 import { DisclaimerBanner } from '@/components/LegalDisclaimer';
@@ -2829,12 +2828,9 @@ function DashboardContent() {
         </>
       )}
 
-      {/* ORDERS TAB: PERFORMANCE CHART + LIVE TABLE + DIRECT CHAT */}
+      {/* ORDERS TAB: LIVE TABLE + DIRECT CHAT */}
       {activeView === 'orders' && (
         <>
-      {/* Graphical Ads Performance Canvas */}
-      <AdsPerformanceChart orders={orders} />
-
       {/* 4. Facebook Ads Manager Style Campaign Table (Strictly Isolated to Logged-in User) */}
       <section
         id="campaigns-table"
