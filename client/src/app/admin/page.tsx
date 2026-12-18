@@ -211,6 +211,7 @@ function AdminControlContent() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [selectedOrderForCopy, setSelectedOrderForCopy] = useState<BoostOrder | null>(null);
   const [copiedOrderDetails, setCopiedOrderDetails] = useState(false);
+  const [copiedFieldKey, setCopiedFieldKey] = useState<string | null>(null);
   const [viewingUserOrders, setViewingUserOrders] = useState<AdminUserRow | null>(null);
   const [videoUrlDrafts, setVideoUrlDrafts] = useState<Record<string, string>>({});
   const [uploadingOrderId, setUploadingOrderId] = useState<string | null>(null);
@@ -412,6 +413,92 @@ function AdminControlContent() {
     } catch {
       setError('Clipboard copy permission blocked by browser.');
     }
+  }
+
+  async function handleCopyField(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedFieldKey(key);
+      setTimeout(() => {
+        setCopiedFieldKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } catch {
+      setError('Clipboard copy permission blocked by browser.');
+    }
+  }
+
+  function renderCopyFieldRow(opts: {
+    fieldKey: string;
+    label: string;
+    value: string;
+    href?: string;
+    chips?: string[];
+  }) {
+    const isCopied = copiedFieldKey === opts.fieldKey;
+    return (
+      <div
+        key={opts.fieldKey}
+        className="flex flex-col gap-2 rounded-xl border border-slate-800 bg-slate-950/90 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="min-w-0 flex-1">
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            {opts.label}
+          </span>
+          {opts.href ? (
+            <a
+              href={opts.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-0.5 inline-flex max-w-full items-center gap-1 break-all text-xs font-semibold text-blue-400 hover:underline"
+            >
+              <span>{opts.value}</span>
+              <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
+          ) : (
+            <p className="mt-0.5 break-words text-xs font-semibold text-white">{opts.value}</p>
+          )}
+          {opts.chips && opts.chips.length > 1 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {opts.chips.map((chip, idx) => {
+                const chipKey = `${opts.fieldKey}-chip-${idx}`;
+                const chipCopied = copiedFieldKey === chipKey;
+                return (
+                  <button
+                    key={chipKey}
+                    type="button"
+                    onClick={() => void handleCopyField(chipKey, chip)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition ${
+                      chipCopied
+                        ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                        : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-blue-500 hover:text-white'
+                    }`}
+                  >
+                    <span>{chip}</span>
+                    {chipCopied ? (
+                      <Check className="h-2.5 w-2.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-2.5 w-2.5 text-slate-400" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleCopyField(opts.fieldKey, opts.value)}
+          className={`inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition sm:self-center ${
+            isCopied
+              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+              : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-blue-500 hover:text-white'
+          }`}
+        >
+          {isCopied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+          <span>{isCopied ? bi('Copied', 'কপি হয়েছে') : bi('Copy', 'কপি')}</span>
+        </button>
+      </div>
+    );
   }
 
   async function handleVideoFileUpload(order: BoostOrder, file: File) {
@@ -2961,18 +3048,30 @@ function AdminControlContent() {
         </div>
       )}
 
-      {/* ADMIN MODAL 2: FULL ORDER DETAILS & ONE-CLICK ADMIN COPY */}
+      {/* ADMIN MODAL 2: STRUCTURED ORDER DETAILS & ONE-CLICK FIELD COPY */}
       {selectedOrderForCopy && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-blue-500/40 bg-slate-900 p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-blue-500/40 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
               <div>
                 <span className="text-xs font-semibold uppercase tracking-wider text-blue-400">
-                  Admin-Only Order Inspection
+                  {bi('Admin Order Setup & Quick Copy', 'অ্যাডমিন অর্ডার ডিটেইলস ও কুইক কপি')}
                 </span>
-                <h3 className="mt-1 font-mono text-lg font-bold text-white">
-                  {selectedOrderForCopy.orderId} · {selectedOrderForCopy.platform}
+                <h3 className="mt-1 flex flex-wrap items-center gap-2 font-mono text-lg font-bold text-white">
+                  <span>{selectedOrderForCopy.orderId}</span>
+                  <span className="rounded-full border border-blue-500/40 bg-blue-500/15 px-2.5 py-0.5 font-sans text-xs font-semibold text-blue-300">
+                    {selectedOrderForCopy.platform} · {selectedOrderForCopy.serviceType}
+                  </span>
+                  <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-sans text-xs font-semibold text-emerald-300">
+                    {selectedOrderForCopy.status}
+                  </span>
                 </h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  {bi(
+                    'Click Copy next to any field (or click individual location/interest chips) to paste directly into Meta Ads Manager.',
+                    'যেকোনো অপশনের ডান পাশের Copy বাটনে (অথবা আলাদা লোকেশন/ইন্টারেস্ট চিপে) ক্লিক করে কপি করে সরাসরি ফেসবুক অ্যাডস ম্যানেজারে পেস্ট করুন।'
+                  )}
+                </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -2985,7 +3084,11 @@ function AdminControlContent() {
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  <span>{copiedOrderDetails ? 'Copied Full Details!' : 'Copy Full Details'}</span>
+                  <span>
+                    {copiedOrderDetails
+                      ? bi('Copied Full Details!', 'সব ডিটেইলস কপি হয়েছে!')
+                      : bi('Copy Full Details', 'সব একসাথে কপি করুন')}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -2997,9 +3100,235 @@ function AdminControlContent() {
               </div>
             </div>
 
-            <pre className="mt-4 whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
-              {formatFullOrderCopyText(selectedOrderForCopy)}
-            </pre>
+            {(() => {
+              const ord = selectedOrderForCopy;
+              const owner = typeof ord.userId === 'object' && ord.userId ? ord.userId : null;
+              const cityChips = ord.targeting.area
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const keywordChips = ord.targeting.audienceKeywords
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
+
+              return (
+                <div className="mt-5 space-y-5">
+                  {/* 1. Post Link & Campaign Objective */}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-blue-300">
+                        {bi('1. Target Post Link & Objective', '১. পোস্ট লিংক ও ক্যাম্পেইনের লক্ষ্য')}
+                      </h4>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          ord.pageAccessGranted
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                            : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                        }`}
+                      >
+                        {bi('Page Access:', 'পেজ এক্সেস:')}{' '}
+                        {ord.pageAccessGranted ? bi('Granted', 'দেওয়া হয়েছে') : bi('Pending', 'দেওয়া হয়নি')}
+                      </span>
+                    </div>
+
+                    {renderCopyFieldRow({
+                      fieldKey: 'postUrl',
+                      label: bi('Target / Post URL', 'পোস্ট / পেজ লিংক'),
+                      value: ord.postUrl,
+                      href: ord.postUrl,
+                    })}
+
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {renderCopyFieldRow({
+                        fieldKey: 'objective',
+                        label: bi('Campaign Objective', 'ক্যাম্পেইনের লক্ষ্য'),
+                        value: ord.objective,
+                      })}
+                      {renderCopyFieldRow({
+                        fieldKey: 'serviceType',
+                        label: bi('Platform & Format', 'প্ল্যাটফর্ম ও ফরম্যাট'),
+                        value: `${ord.platform} — ${ord.serviceType}`,
+                      })}
+                    </div>
+
+                    {ord.adCopy &&
+                      renderCopyFieldRow({
+                        fieldKey: 'adCopy',
+                        label: bi('Attached Ad Copy / Caption', 'অ্যাড কপি / ক্যাপশন'),
+                        value: ord.adCopy,
+                      })}
+                  </div>
+
+                  {/* 2A. Audience Targeting (Boost Campaigns & Combos) */}
+                  {!ord.quantity && !ord.animationSpec && (
+                    <div className="space-y-2.5">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                        {bi(
+                          '2. Facebook / Meta Audience Targeting (Step-by-Step)',
+                          '২. ফেসবুক অডিয়েন্স টার্গেটিং (একটি একটি করে কপি করুন)'
+                        )}
+                      </h4>
+
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {renderCopyFieldRow({
+                          fieldKey: 'countries',
+                          label: bi('Target Country / Location', 'টার্গেট দেশ'),
+                          value: ord.targeting.country.join(', '),
+                          chips: ord.targeting.country,
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'area',
+                          label: bi('City / Area', 'নির্দিষ্ট শহর / এলাকা'),
+                          value: ord.targeting.area,
+                          chips: cityChips,
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'ageRange',
+                          label: bi('Age Range (Min – Max)', 'বয়স সীমা'),
+                          value: `${ord.targeting.ageMin} - ${ord.targeting.ageMax}`,
+                          chips: [String(ord.targeting.ageMin), String(ord.targeting.ageMax)],
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'gender',
+                          label: bi('Gender', 'লিঙ্গ (Gender)'),
+                          value: ord.targeting.gender,
+                        })}
+                      </div>
+
+                      {renderCopyFieldRow({
+                        fieldKey: 'keywords',
+                        label: bi(
+                          'Detailed Targeting / Interests (Click any chip to copy individually)',
+                          'টার্গেট অডিয়েন্স / ইন্টারেস্ট (আলাদা কপি করতে চিপে ক্লিক করুন)'
+                        ),
+                        value: ord.targeting.audienceKeywords,
+                        chips: keywordChips,
+                      })}
+                    </div>
+                  )}
+
+                  {/* 2B. Followers / Group Promo Package Details */}
+                  {ord.quantity && (
+                    <div className="space-y-2.5">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                        {bi('2. Package Quantity & Type', '২. প্যাকেজ পরিমাণ ও ধরন')}
+                      </h4>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {renderCopyFieldRow({
+                          fieldKey: 'quantity',
+                          label: bi('Exact Quantity', 'পরিমাণ'),
+                          value: String(ord.quantity),
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'engagementType',
+                          label: bi('Service Type', 'সার্ভিসের ধরন'),
+                          value: ord.engagementType || ord.serviceType,
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2C. Animation Video Spec */}
+                  {ord.animationSpec && (
+                    <div className="space-y-2.5">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-fuchsia-300">
+                        {bi('2. Animation & Reels Production Spec', '২. অ্যানিমেশন ও রিলস ডিটেইলস')}
+                      </h4>
+                      <div className="grid gap-2.5 sm:grid-cols-3">
+                        {renderCopyFieldRow({
+                          fieldKey: 'videoStyle',
+                          label: bi('Video Style', 'ভিডিও স্টাইল'),
+                          value: ord.animationSpec.videoStyle,
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'videoCategory',
+                          label: bi('Category', 'ক্যাটাগরি'),
+                          value: ord.animationSpec.videoCategory,
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'videoDuration',
+                          label: bi('Duration', 'দৈর্ঘ্য'),
+                          value: `${ord.animationSpec.durationMinutes} min`,
+                        })}
+                      </div>
+                      {renderCopyFieldRow({
+                        fieldKey: 'scriptNotes',
+                        label: bi('Script / Topic Notes', 'স্ক্রিপ্ট / বিষয়বস্তু'),
+                        value: ord.animationSpec.scriptNotes || 'N/A',
+                      })}
+                    </div>
+                  )}
+
+                  {/* 3. Budget, Schedule & Client / Payment Verification */}
+                  <div className="space-y-2.5">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                      {bi('3. Budget, Duration & Client Verification', '৩. বাজেট, সময়সীমা ও ক্লায়েন্ট তথ্য')}
+                    </h4>
+                    <div className="grid gap-2.5 sm:grid-cols-3">
+                      {renderCopyFieldRow({
+                        fieldKey: 'budgetUSD',
+                        label: bi('Budget (USD)', 'বাজেট (USD)'),
+                        value: String(ord.budgetUSD),
+                      })}
+                      {renderCopyFieldRow({
+                        fieldKey: 'durationDays',
+                        label: bi('Duration (Days)', 'সময়সীমা (দিন)'),
+                        value: String(ord.durationDays),
+                      })}
+                      {renderCopyFieldRow({
+                        fieldKey: 'totalBDT',
+                        label: bi('Total Payable (BDT)', 'মোট টাকা (BDT)'),
+                        value: `৳${ord.totalBDT.toLocaleString()}`,
+                      })}
+                    </div>
+
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {renderCopyFieldRow({
+                        fieldKey: 'clientPhone',
+                        label: bi('Client Name & Phone', 'ক্লায়েন্ট নাম ও ফোন'),
+                        value: `${owner?.name || 'User'} · ${owner?.phone || 'N/A'}`,
+                        chips: owner?.phone ? [owner.name, owner.phone] : undefined,
+                      })}
+                      {renderCopyFieldRow({
+                        fieldKey: 'clientEmail',
+                        label: bi('Client Email', 'ক্লায়েন্ট ইমেইল'),
+                        value: owner?.email || 'N/A',
+                      })}
+                      {renderCopyFieldRow({
+                        fieldKey: 'paymentInfo',
+                        label: bi('Payment Method & Sender', 'পেমেন্ট মাধ্যম ও নম্বর'),
+                        value: `${ord.paymentMethod} · ${ord.senderNumber}`,
+                        chips: [ord.paymentMethod, ord.senderNumber],
+                      })}
+                      {renderCopyFieldRow({
+                        fieldKey: 'trxId',
+                        label: bi('Transaction ID (TrxID)', 'ট্রানজেকশন আইডি'),
+                        value: ord.trxId,
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2 text-[11px] text-slate-400">
+                      <span>
+                        {bi('Created:', 'তৈরির সময়:')} {new Date(ord.createdAt).toLocaleString()}
+                      </span>
+                      {ord.schedule && (
+                        <span>
+                          {bi('Schedule:', 'সময়সূচি:')} Daily ${ord.schedule.dailyBudgetUSD}/day · Start{' '}
+                          {new Date(ord.schedule.startAt).toLocaleDateString()} ({ord.schedule.scheduleStatus})
+                        </span>
+                      )}
+                      <span>
+                        {bi('Payment Verified:', 'পেমেন্ট ভেরিফাইড:')}{' '}
+                        <strong className={ord.paymentVerified ? 'text-emerald-400' : 'text-amber-300'}>
+                          {ord.paymentVerified ? 'Yes' : 'Pending'}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
