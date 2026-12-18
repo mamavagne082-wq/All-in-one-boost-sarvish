@@ -24,8 +24,14 @@ function getGmailCredentials(): { user: string; pass: string } | null {
 
 function getHttpsDeliveryConfig() {
   return {
-    webhookUrl: process.env.GMAIL_WEBHOOK_URL?.trim() || '',
-    webhookSecret: process.env.GMAIL_WEBHOOK_SECRET?.trim() || '',
+    webhookUrl:
+      process.env.GMAIL_WEBHOOK_URL?.trim() ||
+      process.env.EMAIL_WEBHOOK_URL?.trim() ||
+      '',
+    webhookSecret:
+      process.env.GMAIL_WEBHOOK_SECRET?.trim() ||
+      process.env.EMAIL_WEBHOOK_SECRET?.trim() ||
+      '',
     brevoApiKey: process.env.BREVO_API_KEY?.trim() || '',
     resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
     resendFromEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'onboarding@resend.dev',
@@ -121,6 +127,8 @@ async function sendViaGmailWebhook(params: {
           'Gmail webhook returned non-JSON response. Make sure Apps Script Web App access is set to "Anyone".'
       );
     }
+
+    console.log(`[GMAIL WEBHOOK OTP] Delivered -> To: ${params.toEmail}`);
 
     return {
       deliveryMode: 'gmail',
