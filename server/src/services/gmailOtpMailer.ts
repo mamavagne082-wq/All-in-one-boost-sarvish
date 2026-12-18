@@ -112,8 +112,14 @@ async function sendViaGmailWebhook(params: {
       parsed = null;
     }
 
-    if (!res.ok || (parsed && parsed.ok === false)) {
+    if (!res.ok) {
       throw new Error(parsed?.error || `Gmail webhook error (${res.status})`);
+    }
+    if (!parsed || parsed.ok !== true) {
+      throw new Error(
+        parsed?.error ||
+          'Gmail webhook returned non-JSON response. Make sure Apps Script Web App access is set to "Anyone".'
+      );
     }
 
     return {
