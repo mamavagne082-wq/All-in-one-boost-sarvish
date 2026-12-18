@@ -15,6 +15,7 @@ import {
   ExternalLink,
   Eye,
   KeyRound,
+  Layers,
   Loader2,
   Megaphone,
   MessageSquare,
@@ -42,19 +43,24 @@ import { usePreferences } from '@/components/AppPreferencesProvider';
 import { InvoiceGenerator } from '@/components/InvoiceGenerator';
 import { OtpChallengeBox } from '@/components/OtpChallengeBox';
 import { PasswordInput } from '@/components/PasswordInput';
+import { PlatformIcon } from '@/components/PlatformIcon';
 import {
   AdminUserRow,
   AgencySettings,
   AuthUser,
   BoostOrder,
+  CatalogPricingUnit,
+  CatalogServiceCategory,
   ChatMessage,
   ChatThread,
   ComboPackage,
   DEFAULT_SETTINGS,
+  EngagementType,
   OrderStatus,
   OtpChallengeResponse,
   Platform,
   PromoCodeItem,
+  ServiceCatalogItem,
   WalletTransactionItem,
   adminSyncOrderMeta,
   adjustAdminUserWallet,
@@ -89,6 +95,7 @@ import {
 
 type AdminTab =
   | 'orders'
+  | 'services'
   | 'wallet'
   | 'promos'
   | 'settings'
@@ -127,12 +134,22 @@ const STATUS_BADGE: Record<OrderStatus, string> = {
 
 const VALID_ADMIN_TABS: AdminTab[] = [
   'orders',
+  'services',
   'wallet',
   'promos',
   'settings',
   'blacklist',
   'users',
   'inbox',
+];
+
+const CATALOG_CATEGORIES: CatalogServiceCategory[] = [
+  'Facebook Boost',
+  'YouTube Boost',
+  'TikTok Boost',
+  'FB Followers',
+  'Group Promotion',
+  'Animation Video',
 ];
 
 function AdminControlContent() {
@@ -201,6 +218,16 @@ function AdminControlContent() {
   const [newComboDesc, setNewComboDesc] = useState('');
   const [newComboUSD, setNewComboUSD] = useState('15');
   const [newComboDays, setNewComboDays] = useState('7');
+
+  // Services Catalog editor states
+  const [catalogPlatformTab, setCatalogPlatformTab] =
+    useState<CatalogServiceCategory>('FB Followers');
+  const [newSvcTitle, setNewSvcTitle] = useState('');
+  const [newSvcBadge, setNewSvcBadge] = useState('Non-Drop');
+  const [newSvcDesc, setNewSvcDesc] = useState('');
+  const [newSvcPrice, setNewSvcPrice] = useState('150');
+  const [newSvcUnit, setNewSvcUnit] = useState<CatalogPricingUnit>('per_1k');
+  const [newSvcEngType, setNewSvcEngType] = useState<EngagementType>('Followers');
 
   // Inbox state
   const [selectedUserId, setSelectedUserId] = useState<string>('');
@@ -1279,6 +1306,11 @@ function AdminControlContent() {
             icon: ClipboardList,
           },
           {
+            id: 'services' as const,
+            label: bi('Services & Catalog', 'সার্ভিস ও দাম কন্ট্রোল'),
+            icon: Layers,
+          },
+          {
             id: 'wallet' as const,
             label: bi(
               `Wallet Deposits (${analytics.pendingDeposits})`,
@@ -1352,13 +1384,14 @@ function AdminControlContent() {
                   key={p}
                   type="button"
                   onClick={() => setFilterPlatform(p)}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                     filterPlatform === p
                       ? 'border-indigo-500 bg-indigo-600 text-white'
                       : 'border-slate-800 bg-slate-900 text-slate-300'
                   }`}
                 >
-                  {p}
+                  {p !== 'All' && <PlatformIcon platform={p} size={14} />}
+                  <span>{p}</span>
                 </button>
               ))}
             </div>
@@ -1430,8 +1463,11 @@ function AdminControlContent() {
                           <code className="rounded bg-slate-950 px-2.5 py-0.5 font-mono text-sm font-bold text-white">
                             {order.orderId}
                           </code>
-                          <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-blue-300">
-                            {order.platform} · {order.serviceType}
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-blue-300">
+                            <PlatformIcon platform={order.platform} size={14} />
+                            <span>
+                              {order.platform} · {order.serviceType}
+                            </span>
                           </span>
                           <span
                             className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_BADGE[order.status]}`}
@@ -1745,6 +1781,383 @@ function AdminControlContent() {
           </div>
         </div>
       )}
+
+      {/* TAB 1B: SERVICES, CATEGORIES, DROP/NON-DROP & PRICING CATALOG */}
+      {activeTab === 'services' && (() => {
+        const currentCatalog: ServiceCatalogItem[] =
+          settings.serviceCatalog && settings.serviceCatalog.length > 0
+            ? settings.serviceCatalog
+            : DEFAULT_SETTINGS.serviceCatalog || [];
+        const categoryItems = currentCatalog.filter(
+          (item) => item.platform === catalogPlatformTab
+        );
+
+        const updateCatalogList = (nextCatalog: ServiceCatalogItem[]) => {
+          setSettings((prev) => ({ ...prev, serviceCatalog: nextCatalog }));
+        };
+
+        return (
+          <div className="space-y-6 rounded-2xl border border-slate-800 bg-slate-900/75 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  {bi(
+                    'Services, Drop / Non-Drop Categories & Dynamic Price Control',
+                    'প্রতিটি সার্ভিসের অপশন, ড্রপ/নন-ড্রপ এবং দাম নির্ধারণ'
+                  )}
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  {bi(
+                    'Edit existing options, set Drop / Non-Drop / 100% Hidden / BD / Million Group tags, adjust prices (৳), or add brand-new service rows for any platform.',
+                    'যেকোনো সার্ভিসের নাম, ড্রপ/নন-ড্রপ/১০০% হিডেন/BD ফলোয়ার/গ্রুপ রিচ ট্যাগ, বিবরণ ও দাম এডিট করুন অথবা নতুন অপশন যোগ করে Save করুন।'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={() =>
+                  void persistGlobalSettings(
+                    { ...settings, serviceCatalog: currentCatalog },
+                    bi(
+                      'All Services & Pricing Catalog saved live to user dashboard!',
+                      'সকল সার্ভিস ও নতুন দাম সফলভাবে সেভ হয়েছে!'
+                    )
+                  )
+                }
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                {savingSettings ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                <span>{bi('Save All Services & Prices', 'সব সার্ভিস ও দাম সেভ করুন')}</span>
+              </button>
+            </div>
+
+            {/* Platform Category Tabs */}
+            <div className="flex flex-wrap gap-2">
+              {CATALOG_CATEGORIES.map((cat) => {
+                const count = currentCatalog.filter((c) => c.platform === cat).length;
+                const active = catalogPlatformTab === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => {
+                      setCatalogPlatformTab(cat);
+                      setNewSvcUnit(
+                        cat === 'FB Followers'
+                          ? 'per_1k'
+                          : cat === 'Group Promotion'
+                            ? 'per_post'
+                            : cat === 'Animation Video'
+                              ? 'per_min'
+                              : 'per_usd'
+                      );
+                    }}
+                    className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                      active
+                        ? 'border-blue-500 bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                        : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    <PlatformIcon platform={cat} size={16} />
+                    <span>{cat}</span>
+                    <span className="rounded-full bg-slate-900/70 px-1.5 py-0.5 text-[10px]">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Existing Items in Selected Service Category */}
+            <div className="space-y-3">
+              {categoryItems.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
+                  No options under {catalogPlatformTab} yet. Add one below!
+                </div>
+              ) : (
+                categoryItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/90 p-4 lg:grid-cols-12 lg:items-center"
+                  >
+                    <div className="flex items-center gap-2 lg:col-span-4">
+                      <PlatformIcon platform={item.platform} size={20} />
+                      <div className="w-full space-y-1">
+                        <label className="block text-[10px] font-semibold uppercase text-slate-500">
+                          Service Option Title
+                        </label>
+                        <input
+                          type="text"
+                          value={item.title}
+                          onChange={(e) =>
+                            updateCatalogList(
+                              currentCatalog.map((c) =>
+                                c.id === item.id ? { ...c, title: e.target.value } : c
+                              )
+                            )
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 lg:col-span-2">
+                      <label className="block text-[10px] font-semibold uppercase text-slate-500">
+                        Tag (Drop / Non-Drop / BD / Reach)
+                      </label>
+                      <input
+                        type="text"
+                        value={item.badge}
+                        onChange={(e) =>
+                          updateCatalogList(
+                            currentCatalog.map((c) =>
+                              c.id === item.id ? { ...c, badge: e.target.value } : c
+                            )
+                          )
+                        }
+                        placeholder="Non-Drop / Drop / 5M Reach"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-cyan-200"
+                      />
+                    </div>
+
+                    <div className="space-y-1 lg:col-span-2">
+                      <label className="block text-[10px] font-semibold uppercase text-slate-500">
+                        Description / Notes
+                      </label>
+                      <input
+                        type="text"
+                        value={item.description}
+                        onChange={(e) =>
+                          updateCatalogList(
+                            currentCatalog.map((c) =>
+                              c.id === item.id ? { ...c, description: e.target.value } : c
+                            )
+                          )
+                        }
+                        placeholder="Details / Guarantee / Group Views..."
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 lg:col-span-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold uppercase text-slate-500">
+                          Price (৳)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={item.priceBDT}
+                          onChange={(e) =>
+                            updateCatalogList(
+                              currentCatalog.map((c) =>
+                                c.id === item.id
+                                  ? { ...c, priceBDT: Math.max(0, Number(e.target.value) || 0) }
+                                  : c
+                              )
+                            )
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-emerald-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold uppercase text-slate-500">
+                          Unit
+                        </label>
+                        <select
+                          value={item.unit}
+                          onChange={(e) =>
+                            updateCatalogList(
+                              currentCatalog.map((c) =>
+                                c.id === item.id
+                                  ? { ...c, unit: e.target.value as CatalogPricingUnit }
+                                  : c
+                              )
+                            )
+                          }
+                          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-white"
+                        >
+                          <option value="per_1k">Per 1K</option>
+                          <option value="per_post">Per Post</option>
+                          <option value="per_min">Per Min</option>
+                          <option value="fixed_bdt">Fixed ৳</option>
+                          <option value="per_usd">USD Rate</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 lg:col-span-2">
+                      {catalogPlatformTab === 'FB Followers' && (
+                        <select
+                          value={item.engagementType || 'Followers'}
+                          onChange={(e) =>
+                            updateCatalogList(
+                              currentCatalog.map((c) =>
+                                c.id === item.id
+                                  ? { ...c, engagementType: e.target.value as EngagementType }
+                                  : c
+                              )
+                            )
+                          }
+                          className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-white"
+                        >
+                          <option value="Followers">Followers</option>
+                          <option value="Likes/Reactions">Reactions</option>
+                          <option value="Video Views">Views</option>
+                        </select>
+                      )}
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={item.active !== false}
+                          onChange={(e) =>
+                            updateCatalogList(
+                              currentCatalog.map((c) =>
+                                c.id === item.id ? { ...c, active: e.target.checked } : c
+                              )
+                            )
+                          }
+                        />
+                        <span>Active</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCatalogList(currentCatalog.filter((c) => c.id !== item.id))
+                        }
+                        className="rounded-lg border border-red-500/30 bg-red-500/10 p-1.5 text-red-400 hover:bg-red-500/20"
+                        title="Delete option"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Add New Option to Selected Category */}
+            <div className="space-y-3 rounded-xl border border-blue-500/30 bg-blue-950/15 p-4">
+              <div className="flex items-center gap-2">
+                <PlatformIcon platform={catalogPlatformTab} size={18} />
+                <h3 className="text-sm font-bold text-white">
+                  {bi(
+                    `Add New Option Under "${catalogPlatformTab}"`,
+                    `"${catalogPlatformTab}"-এ নতুন অপশন যোগ করুন`
+                  )}
+                </h3>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                <input
+                  type="text"
+                  value={newSvcTitle}
+                  onChange={(e) => setNewSvcTitle(e.target.value)}
+                  placeholder={
+                    catalogPlatformTab === 'FB Followers'
+                      ? 'e.g. BD Facebook Non-Drop Real Followers'
+                      : catalogPlatformTab === 'Group Promotion'
+                        ? 'e.g. 5M+ Member Group Admin Pinned Post'
+                        : `New ${catalogPlatformTab} Option Title...`
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white lg:col-span-2"
+                />
+                <input
+                  type="text"
+                  value={newSvcBadge}
+                  onChange={(e) => setNewSvcBadge(e.target.value)}
+                  placeholder="Badge (Non-Drop / Drop / 5M Views)"
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={newSvcDesc}
+                  onChange={(e) => setNewSvcDesc(e.target.value)}
+                  placeholder="Short description / note..."
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    value={newSvcPrice}
+                    onChange={(e) => setNewSvcPrice(e.target.value)}
+                    placeholder="৳ Price"
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs font-bold text-white"
+                  />
+                  <select
+                    value={newSvcUnit}
+                    onChange={(e) => setNewSvcUnit(e.target.value as CatalogPricingUnit)}
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-[11px] text-white"
+                  >
+                    <option value="per_1k">/ 1K</option>
+                    <option value="per_post">/ Post</option>
+                    <option value="per_min">/ Min</option>
+                    <option value="fixed_bdt">Fixed ৳</option>
+                    <option value="per_usd">USD Rate</option>
+                  </select>
+                </div>
+                <div className="flex gap-2">
+                  {catalogPlatformTab === 'FB Followers' && (
+                    <select
+                      value={newSvcEngType}
+                      onChange={(e) => setNewSvcEngType(e.target.value as EngagementType)}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-[11px] text-white"
+                    >
+                      <option value="Followers">Followers</option>
+                      <option value="Likes/Reactions">Reactions</option>
+                      <option value="Video Views">Views</option>
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newSvcTitle.trim()) return;
+                      const newItem: ServiceCatalogItem = {
+                        id: `${catalogPlatformTab.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
+                        platform: catalogPlatformTab,
+                        title: newSvcTitle.trim(),
+                        badge: newSvcBadge.trim() || 'Standard',
+                        description: newSvcDesc.trim(),
+                        priceBDT: Math.max(0, Math.round(Number(newSvcPrice) || 0)),
+                        unit: newSvcUnit,
+                        ...(catalogPlatformTab === 'FB Followers'
+                          ? { engagementType: newSvcEngType }
+                          : {}),
+                        active: true,
+                      };
+                      const nextList = [...currentCatalog, newItem];
+                      updateCatalogList(nextList);
+                      setNewSvcTitle('');
+                      setNewSvcDesc('');
+                      void persistGlobalSettings(
+                        { ...settings, serviceCatalog: nextList },
+                        `Added "${newItem.title}" to ${catalogPlatformTab}!`
+                      );
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-500"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{bi('Add & Save', 'যোগ করুন')}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-400">
+              {bi(
+                'Tip: Click "Save All Services & Prices" above after editing existing rows so clients immediately see the updated names, Drop/Non-Drop tags, and BDT rates. Combo Packages can also be edited in Global Config.',
+                'টিপস: উপরের যেকোনো সার্ভিস এডিট করার পর "সব সার্ভিস ও দাম সেভ করুন" বাটনে চাপলেই ইউজার ড্যাশবোর্ডে সাথে সাথে নতুন নাম ও দাম চলে যাবে।'
+              )}
+            </p>
+          </div>
+        );
+      })()}
 
       {/* TAB 2: WALLET DEPOSITS APPROVAL */}
       {activeTab === 'wallet' && (

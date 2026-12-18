@@ -7,23 +7,18 @@ import {
   ArrowRight,
   BarChart3,
   CheckCircle2,
-  Clapperboard,
-  Flame,
   Globe,
   Layers,
-  Megaphone,
   MessageCircle,
   Send,
   ShieldCheck,
   Target,
-  TrendingUp,
   UserPlus,
-  Users,
-  Video,
 } from 'lucide-react';
 import { usePreferences } from '@/components/AppPreferencesProvider';
 import { DisclaimerBanner } from '@/components/LegalDisclaimer';
 import { DynamicComboShowcase } from '@/components/DynamicComboShowcase';
+import { PlatformIcon } from '@/components/PlatformIcon';
 import { AuthUser, DEFAULT_SETTINGS, fetchSettings, getStoredToken, getStoredUser } from '@/lib/api';
 
 const SERVICES = [
@@ -37,7 +32,6 @@ const SERVICES = [
       'Targeted Facebook post, video, job offer, inbox message, and lead generation ads with full country, age, gender, and niche controls.',
     descBn:
       'সম্পূর্ণ দেশ, এলাকা, বয়স, জেন্ডার এবং অডিয়েন্স নিশ টার্গেটিংসহ ফেসবুক পোস্ট, ভিডিও, জব অফার, ইনবক্স মেসেজ ও লিড অ্যাড বুস্ট।',
-    icon: Megaphone,
     highlight: true,
   },
   {
@@ -50,7 +44,6 @@ const SERVICES = [
       'Promote long-form videos, music releases, and Shorts to real viewers for stronger watch velocity and channel growth.',
     descBn:
       'লং ভিডিও, মিউজিক রিলিজ ও ইউটিউব শর্টস আসল দর্শকদের কাছে পৌঁছে দিয়ে চ্যানেলের ভিউ ও সাবস্ক্রাইবার বাড়ান।',
-    icon: Video,
     highlight: false,
   },
   {
@@ -63,7 +56,6 @@ const SERVICES = [
       'Accelerate TikTok engagement, profile visits, and e-commerce conversions across targeted demographics.',
     descBn:
       'টার্গেটেড দর্শকদের মাঝে টিকটক এনগেজমেন্ট, প্রোফাইল ভিজিট ও অনলাইন সেলস দ্রুত বৃদ্ধি করুন।',
-    icon: Flame,
     highlight: false,
   },
   {
@@ -76,7 +68,6 @@ const SERVICES = [
       'Order exact 1K, 2K, 5K, 10K, 20K or unlimited Facebook Page/Profile followers, post reactions, or video views with instant BDT pricing.',
     descBn:
       '১K, ২K, ৫K, ১০K, ২০K বা যেকোনো পরিমাণ ফেসবুক পেজ/প্রোফাইল ফলোয়ার, পোস্ট লাইক ও ভিডিও ভিউজ সরাসরি লিংক দিয়ে অর্ডার করুন।',
-    icon: Users,
     highlight: false,
   },
   {
@@ -89,7 +80,6 @@ const SERVICES = [
       'Featured pinned posts and high-visibility community promotions across active niche Facebook groups.',
     descBn:
       'সক্রিয় ও নিশ-ভিত্তিক ফেসবুক গ্রুপগুলোতে পিনড পোস্ট ও পেইড কমিউনিটি প্রমোশনের মাধ্যমে দ্রুত রিচ পান।',
-    icon: TrendingUp,
     highlight: false,
   },
   {
@@ -102,7 +92,6 @@ const SERVICES = [
       'Order custom 2D animation, motion graphics, or promo Reels videos by style, category, and minute duration—download finished MP4 directly.',
     descBn:
       'কেমন ভিডিও, কোন ধরন ও কত মিনিটের অ্যানিমেশন বা ফেসবুক রিলস লাগবে তা সিলেক্ট করে অর্ডার করুন—তৈরি হলে ড্যাশবোর্ড থেকেই ডাউনলোড করতে পারবেন।',
-    icon: Clapperboard,
     highlight: true,
   },
 ];
@@ -313,9 +302,7 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {SERVICES.map((svc) => {
-              const Icon = svc.icon;
-              return (
+            {SERVICES.map((svc) => (
                 <button
                   key={svc.slug}
                   type="button"
@@ -328,8 +315,8 @@ export default function HomePage() {
                 >
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-400">
-                        <Icon className="h-5 w-5" />
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-800 bg-slate-950">
+                        <PlatformIcon platform={svc.slug} size={24} />
                       </span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -354,8 +341,7 @@ export default function HomePage() {
                     <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </button>
-              );
-            })}
+            ))}
           </div>
         </div>
 

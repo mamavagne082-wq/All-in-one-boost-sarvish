@@ -75,6 +75,28 @@ export interface ComboPackage {
   active: boolean;
 }
 
+export type CatalogServiceCategory =
+  | 'Facebook Boost'
+  | 'YouTube Boost'
+  | 'TikTok Boost'
+  | 'FB Followers'
+  | 'Group Promotion'
+  | 'Animation Video';
+
+export type CatalogPricingUnit = 'per_1k' | 'per_post' | 'per_min' | 'fixed_bdt' | 'per_usd';
+
+export interface ServiceCatalogItem {
+  id: string;
+  platform: CatalogServiceCategory;
+  title: string;
+  badge: string;
+  description: string;
+  priceBDT: number;
+  unit: CatalogPricingUnit;
+  engagementType?: EngagementType;
+  active: boolean;
+}
+
 export interface AgencySettings {
   brandName: string;
   usdRate: number;
@@ -99,6 +121,7 @@ export interface AgencySettings {
     animationPerMinBDT: number;
   };
   comboPackages: ComboPackage[];
+  serviceCatalog?: ServiceCatalogItem[];
   agencyFbLink: string;
   paymentAccounts: {
     bkash: string;
@@ -152,6 +175,7 @@ export interface BoostOrder {
   platform: Platform;
   serviceType: string;
   comboPackageId?: string;
+  catalogItemId?: string;
   objective: CampaignObjective;
   postUrl: string;
   quantity?: number;
@@ -314,6 +338,261 @@ export const DEFAULT_SETTINGS: AgencySettings = {
       description: 'Cross-platform campaign across Facebook, TikTok Spark Ads, and Instagram Reels.',
       baseUSD: 28,
       durationDays: 10,
+      active: true,
+    },
+  ],
+  serviceCatalog: [
+    {
+      id: 'fb-fol-bd-hidden',
+      platform: 'FB Followers',
+      title: 'BD Facebook Hidden + BD Followers',
+      badge: 'BD · Hidden · Non-Drop',
+      description: '100% Bangladeshi real hidden-data followers for Facebook Pages & Profiles.',
+      priceBDT: 180,
+      unit: 'per_1k',
+      engagementType: 'Followers',
+      active: true,
+    },
+    {
+      id: 'fb-fol-bd-mixed-stable',
+      platform: 'FB Followers',
+      title: 'BD Facebook BD+Mixed Followers | Stable',
+      badge: 'BD + Mixed · Stable',
+      description: 'High-retention BD + Global mixed followers with stable delivery.',
+      priceBDT: 160,
+      unit: 'per_1k',
+      engagementType: 'Followers',
+      active: true,
+    },
+    {
+      id: 'fb-fol-hidden-cheap',
+      platform: 'FB Followers',
+      title: 'Facebook Follower | 100% Hidden+Cheap',
+      badge: '100% Hidden · Drop/Cheap',
+      description: 'Budget-friendly 100% hidden follower pack for fast numeric boost.',
+      priceBDT: 95,
+      unit: 'per_1k',
+      engagementType: 'Followers',
+      active: true,
+    },
+    {
+      id: 'fb-fol-hidden-nondrop',
+      platform: 'FB Followers',
+      title: 'Facebook Followers | [ Hidden Data + Non Drop ]',
+      badge: '100% Hidden · Non-Drop',
+      description: 'Hidden-data followers with zero drop and 30-day stability.',
+      priceBDT: 145,
+      unit: 'per_1k',
+      engagementType: 'Followers',
+      active: true,
+    },
+    {
+      id: 'fb-fol-hidden-ultrafast',
+      platform: 'FB Followers',
+      title: 'Facebook Followers | [ Hidden Ultra Fast 🔥 ]',
+      badge: 'Ultra Fast · Non-Drop',
+      description: 'Instant start ultra-fast hidden follower delivery.',
+      priceBDT: 170,
+      unit: 'per_1k',
+      engagementType: 'Followers',
+      active: true,
+    },
+    {
+      id: 'fb-fol-vn-nondrop',
+      platform: 'FB Followers',
+      title: 'Facebook Followers | Vn Page Data + Non Drop',
+      badge: 'Vn Data · Non-Drop',
+      description: 'High-retention page/profile followers sourced from Vn Page Data.',
+      priceBDT: 135,
+      unit: 'per_1k',
+      engagementType: 'Followers',
+      active: true,
+    },
+    {
+      id: 'fb-fol-bd-page-like',
+      platform: 'FB Followers',
+      title: 'BD Facebook BD+Mixed Page Like+Follow',
+      badge: 'BD · Page Like + Follow',
+      description: 'Simultaneous Facebook Page Likes + Followers boost.',
+      priceBDT: 155,
+      unit: 'per_1k',
+      engagementType: 'Followers',
+      active: true,
+    },
+    {
+      id: 'fb-fol-bd-group-member',
+      platform: 'FB Followers',
+      title: 'BD Facebook BD+Mixed Group Member',
+      badge: 'BD · Group Members',
+      description: 'Grow any public or niche Facebook Group with BD+Mixed members.',
+      priceBDT: 190,
+      unit: 'per_1k',
+      engagementType: 'Followers',
+      active: true,
+    },
+    {
+      id: 'fb-react-global-fast',
+      platform: 'FB Followers',
+      title: 'Facebook Post React 👍❤️😍 | Global Data & Ultra Fast 🔥',
+      badge: 'Ultra Fast · Reactions',
+      description: 'Instant global Like, Love & Care post reactions.',
+      priceBDT: 85,
+      unit: 'per_1k',
+      engagementType: 'Likes/Reactions',
+      active: true,
+    },
+    {
+      id: 'fb-react-bd-100',
+      platform: 'FB Followers',
+      title: 'BD Facebook 100% BD React | Own Provide [Fast Speed 🔥]',
+      badge: '100% BD · Non-Drop',
+      description: 'Authentic 100% Bangladeshi reactions delivered at fast speed.',
+      priceBDT: 120,
+      unit: 'per_1k',
+      engagementType: 'Likes/Reactions',
+      active: true,
+    },
+    {
+      id: 'fb-comment-bd',
+      platform: 'FB Followers',
+      title: 'BD Facebook Post Comment BD',
+      badge: 'BD Real · Comments',
+      description: 'Custom or natural Bangladeshi post comments for social proof.',
+      priceBDT: 250,
+      unit: 'per_1k',
+      engagementType: 'Likes/Reactions',
+      active: true,
+    },
+    {
+      id: 'fb-review-bd',
+      platform: 'FB Followers',
+      title: 'BD Facebook Page Review BD',
+      badge: 'BD Real · Page Review',
+      description: 'Positive 5-star Bangladeshi recommendations/reviews for your Page.',
+      priceBDT: 320,
+      unit: 'per_1k',
+      engagementType: 'Likes/Reactions',
+      active: true,
+    },
+    {
+      id: 'fb-views-ultrafast',
+      platform: 'FB Followers',
+      title: 'Facebook Video & Reels Views | Non-Drop Ultra Fast',
+      badge: 'Non-Drop · Video Views',
+      description: 'High-speed views for Facebook videos, Live, and Reels.',
+      priceBDT: 70,
+      unit: 'per_1k',
+      engagementType: 'Video Views',
+      active: true,
+    },
+    {
+      id: 'grp-1m-5m-post',
+      platform: 'Group Promotion',
+      title: '1M–5M Member Active Facebook Group Post Promo',
+      badge: '1M–5M Views · Niche',
+      description: 'Share and promote your post across active 1M–5M member Bangladeshi groups.',
+      priceBDT: 120,
+      unit: 'per_post',
+      active: true,
+    },
+    {
+      id: 'grp-10m-mega',
+      platform: 'Group Promotion',
+      title: '10M+ Mega Group Network Viral Post',
+      badge: '10M+ Views · Viral',
+      description: 'High-visibility campaign across 10M+ combined audience groups.',
+      priceBDT: 350,
+      unit: 'per_post',
+      active: true,
+    },
+    {
+      id: 'grp-admin-pinned',
+      platform: 'Group Promotion',
+      title: 'Group Admin / Moderator Approved Pinned Post',
+      badge: 'Admin Pinned · Top Reach',
+      description: 'Direct Group Admin / Moderator approval with featured pinned placement.',
+      priceBDT: 500,
+      unit: 'per_post',
+      active: true,
+    },
+    {
+      id: 'fb-boost-post-usd',
+      platform: 'Facebook Boost',
+      title: 'Facebook Post & Inbox Ad Boost (Meta Ads Manager)',
+      badge: 'Official Meta Ads',
+      description: 'Targeted Facebook post/message campaign priced by dynamic USD rate.',
+      priceBDT: 0,
+      unit: 'per_usd',
+      active: true,
+    },
+    {
+      id: 'fb-boost-job-usd',
+      platform: 'Facebook Boost',
+      title: 'Job Offer / Lead Generation Campaign Boost',
+      badge: 'Lead & Job Ads',
+      description: 'Optimized for job circulars, recruitment & customer lead forms.',
+      priceBDT: 0,
+      unit: 'per_usd',
+      active: true,
+    },
+    {
+      id: 'yt-boost-video-usd',
+      platform: 'YouTube Boost',
+      title: 'YouTube Video Views & Watch-Time Boost',
+      badge: 'Google Ads · Real Views',
+      description: 'Promote long-form YouTube videos to targeted country & keyword viewers.',
+      priceBDT: 0,
+      unit: 'per_usd',
+      active: true,
+    },
+    {
+      id: 'yt-boost-shorts-usd',
+      platform: 'YouTube Boost',
+      title: 'YouTube Shorts Viral Reach & Subscribers',
+      badge: 'Shorts Viral',
+      description: 'Fast discovery boost for YouTube Shorts and subscriber growth.',
+      priceBDT: 0,
+      unit: 'per_usd',
+      active: true,
+    },
+    {
+      id: 'tt-boost-spark-usd',
+      platform: 'TikTok Boost',
+      title: 'TikTok Spark Ad & Viral Video Boost',
+      badge: 'TikTok Ads · Viral',
+      description: 'Boost engagement, For You reach, and profile visits on TikTok.',
+      priceBDT: 0,
+      unit: 'per_usd',
+      active: true,
+    },
+    {
+      id: 'tt-boost-shop-usd',
+      platform: 'TikTok Boost',
+      title: 'TikTok E-Commerce & Inbox Sales Campaign',
+      badge: 'Shop & Conversions',
+      description: 'Promote product videos to active online shoppers.',
+      priceBDT: 0,
+      unit: 'per_usd',
+      active: true,
+    },
+    {
+      id: 'anim-2d-cartoon',
+      platform: 'Animation Video',
+      title: '2D Cartoon Animation & Story Reel',
+      badge: 'Custom MP4 · HD',
+      description: 'Custom 2D character animation ready for Facebook Reels & Ads.',
+      priceBDT: 250,
+      unit: 'per_min',
+      active: true,
+    },
+    {
+      id: 'anim-motion-ad',
+      platform: 'Animation Video',
+      title: 'Motion Graphics Product Commercial',
+      badge: 'Product Ad · Reels',
+      description: 'High-converting motion graphics product promo video.',
+      priceBDT: 300,
+      unit: 'per_min',
       active: true,
     },
   ],
@@ -754,6 +1033,7 @@ export async function createOrder(payload: {
   platform: Platform;
   serviceType: string;
   comboPackageId?: string;
+  catalogItemId?: string;
   objective: CampaignObjective;
   postUrl: string;
   quantity?: number;

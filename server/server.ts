@@ -293,6 +293,10 @@ async function getOrSeedSettings() {
     },
     disclaimerNotice:
       settings.disclaimerNotice?.trim() || DEFAULT_SETTINGS_DATA.disclaimerNotice,
+    serviceCatalog:
+      Array.isArray(settings.serviceCatalog) && settings.serviceCatalog.length > 0
+        ? settings.serviceCatalog
+        : DEFAULT_SETTINGS_DATA.serviceCatalog,
     audienceConfig: {
       countries:
         Array.isArray(settings.audienceConfig?.countries) &&
@@ -1192,6 +1196,7 @@ app.put(
         serviceBaseUSD,
         packageRatesBDT,
         comboPackages,
+        serviceCatalog,
         agencyFbLink,
         paymentAccounts,
         activePaymentMethods,
@@ -1296,6 +1301,29 @@ app.put(
       }
       if (Array.isArray(comboPackages)) {
         update.comboPackages = comboPackages;
+      }
+      if (Array.isArray(serviceCatalog)) {
+        const validUnits = new Set(['per_1k', 'per_post', 'per_min', 'fixed_bdt', 'per_usd']);
+        const validEng = new Set(['Followers', 'Likes/Reactions', 'Video Views']);
+        update.serviceCatalog = serviceCatalog
+          .filter(
+            (item: unknown): item is Record<string, unknown> =>
+              Boolean(item && typeof item === 'object')
+          )
+          .map((item, idx) => ({
+            id: String(item.id || `svc-${Date.now()}-${idx}`).trim(),
+            platform: String(item.platform || 'FB Followers').trim(),
+            title: String(item.title || 'Untitled Service').trim(),
+            badge: String(item.badge || '').trim(),
+            description: String(item.description || '').trim(),
+            priceBDT: Math.max(0, Math.round(Number(item.priceBDT) || 0)),
+            unit: validUnits.has(String(item.unit)) ? String(item.unit) : 'per_1k',
+            ...(validEng.has(String(item.engagementType))
+              ? { engagementType: String(item.engagementType) }
+              : {}),
+            active: item.active !== false,
+          }));
+        pricingChanged = true;
       }
       if (typeof agencyFbLink === 'string' && agencyFbLink.trim()) {
         update.agencyFbLink = agencyFbLink.trim();
@@ -1627,6 +1655,7 @@ app.post(
         platform,
         serviceType,
         comboPackageId,
+        catalogItemId,
         objective,
         postUrl,
         quantity,
@@ -1788,40 +1817,73 @@ app.post(
           }
         | undefined;
 
+      const matchedCatalogItem =
+        typeof catalogItemId === 'string' && catalogItemId.trim()
+          ? (settings.serviceCatalog || []).find(
+              (c) => c.id === catalogItemId.trim() && c.active !== false
+            )
+          : undefined;
+
       if (platform === 'FB Followers') {
         const qty = Math.max(100, Math.min(10000000, Math.floor(Number(quantity) || 1000)));
-        const engType: EngagementType = ALLOWED_ENGAGEMENT_TYPES.includes(engagementType)
-          ? engagementType
-          : 'Followers';
-        const per1k =
+        const engType: EngagementType =
+          matchedCatalogItem?.engagementType &&
+          ALLOWED_ENGAGEMENT_TYPES.includes(matchedCatalogItem.engagementType)
+            ? matchedCatalogItem.engagementType
+            : ALLOWED_ENGAGEMENT_TYPES.includes(engagementType)
+              ? engagementType
+              : 'Followers';
+        const fallbackPer1k =
           engType === 'Likes/Reactions'
             ? rates.fbLikesPer1kBDT
             : engType === 'Video Views'
               ? rates.fbVideoViewsPer1kBDT
               : rates.fbFollowersPer1kBDT;
-        fixedPackageBaseBDT = Math.max(10, Math.round((qty / 1000) * per1k));
+        if (matchedCatalogItem && matchedCatalogItem.unit === 'fixed_bdt') {
+          fixedPackageBaseBDT = Math.max(10, Math.round(matchedCatalogItem.priceBDT));
+        } else {
+          const per1k = matchedCatalogItem ? Math.max(1, matchedCatalogItem.priceBDT) : fallbackPer1k;
+          fixedPackageBaseBDT = Math.max(10, Math.round((qty / 1000) * per1k));
+        }
         resolvedBudgetUSD = Math.max(1, roundTwo(fixedPackageBaseBDT / (settings.usdRate || 130)));
         resolvedQuantity = qty;
         resolvedEngagementType = engType;
-        resolvedServiceType = `${qty.toLocaleString()} ${engType}`;
+        resolvedServiceType = matchedCatalogItem
+          ? `${matchedCatalogItem.title} (${qty.toLocaleString()})`
+          : `${qty.toLocaleString()} ${engType}`;
       } else if (platform === 'Group Promotion' && Number(quantity) > 0) {
         const postCount = Math.max(1, Math.min(500, Math.floor(Number(quantity))));
-        fixedPackageBaseBDT = Math.max(10, Math.round(postCount * rates.groupPromoPerPostBDT));
+        if (matchedCatalogItem && matchedCatalogItem.unit === 'fixed_bdt') {
+          fixedPackageBaseBDT = Math.max(10, Math.round(matchedCatalogItem.priceBDT));
+        } else {
+          const perPost = matchedCatalogItem
+            ? Math.max(1, matchedCatalogItem.priceBDT)
+            : rates.groupPromoPerPostBDT;
+          fixedPackageBaseBDT = Math.max(10, Math.round(postCount * perPost));
+        }
         resolvedBudgetUSD = Math.max(1, roundTwo(fixedPackageBaseBDT / (settings.usdRate || 130)));
         resolvedQuantity = postCount;
-        resolvedServiceType = `${postCount} Paid Group Post(s)`;
+        resolvedServiceType = matchedCatalogItem
+          ? `${matchedCatalogItem.title} (${postCount} Post)`
+          : `${postCount} Paid Group Post(s)`;
       } else if (platform === 'Animation Video') {
         const durMin = Math.max(0.5, Math.min(30, Number(animationSpec?.durationMinutes) || 1));
         const style = String(animationSpec?.videoStyle || '2D Cartoon Animation').trim();
         const category = String(animationSpec?.videoCategory || 'Facebook Reels').trim();
         const script = String(animationSpec?.scriptNotes || '').trim();
-        fixedPackageBaseBDT = Math.max(
-          50,
-          Math.round(rates.animationBaseBDT + durMin * rates.animationPerMinBDT)
-        );
+        if (matchedCatalogItem && matchedCatalogItem.unit === 'fixed_bdt') {
+          fixedPackageBaseBDT = Math.max(50, Math.round(matchedCatalogItem.priceBDT));
+        } else {
+          const perMin = matchedCatalogItem
+            ? Math.max(1, matchedCatalogItem.priceBDT)
+            : rates.animationPerMinBDT;
+          fixedPackageBaseBDT = Math.max(50, Math.round(rates.animationBaseBDT + durMin * perMin));
+        }
         resolvedBudgetUSD = Math.max(1, roundTwo(fixedPackageBaseBDT / (settings.usdRate || 130)));
         resolvedDays = Math.max(1, Math.ceil(durMin));
-        resolvedServiceType = `${style} (${category} · ${durMin}m)`;
+        resolvedServiceType = matchedCatalogItem
+          ? `${matchedCatalogItem.title} (${category} · ${durMin}m)`
+          : `${style} (${category} · ${durMin}m)`;
         resolvedAnimationSpec = {
           videoStyle: style,
           videoCategory: category,
@@ -1843,6 +1905,12 @@ app.post(
         resolvedBudgetUSD = combo.baseUSD;
         resolvedDays = combo.durationDays;
         resolvedServiceType = combo.name;
+      } else if (matchedCatalogItem) {
+        resolvedServiceType = matchedCatalogItem.title;
+        if (matchedCatalogItem.unit === 'fixed_bdt' && matchedCatalogItem.priceBDT > 0) {
+          fixedPackageBaseBDT = Math.round(matchedCatalogItem.priceBDT);
+          resolvedBudgetUSD = Math.max(1, roundTwo(fixedPackageBaseBDT / (settings.usdRate || 130)));
+        }
       }
 
       if (!Number.isFinite(resolvedBudgetUSD) || resolvedBudgetUSD < 1 || resolvedBudgetUSD > 100000) {

@@ -43,6 +43,7 @@ import { usePreferences } from '@/components/AppPreferencesProvider';
 import { DisclaimerBanner } from '@/components/LegalDisclaimer';
 import { InvoiceGenerator } from '@/components/InvoiceGenerator';
 import { LiveReachCalculator } from '@/components/LiveReachCalculator';
+import { PlatformIcon } from '@/components/PlatformIcon';
 import {
   AgencySettings,
   AuthUser,
@@ -55,6 +56,7 @@ import {
   PaymentMethod,
   Platform,
   ScheduleStatus,
+  ServiceCatalogItem,
   TargetGender,
   WalletTransactionItem,
   calculateDynamicBDT,
@@ -254,12 +256,14 @@ function DashboardContent() {
   const [videoCategory, setVideoCategory] = useState<string>('Facebook Reels');
   const [videoDurationMin, setVideoDurationMin] = useState<string>('1');
   const [scriptNotes, setScriptNotes] = useState<string>('');
+  const [selectedCatalogId, setSelectedCatalogId] = useState<string>('');
   const [lastSyncedServiceParam, setLastSyncedServiceParam] = useState<string | null>(null);
 
   if (serviceParam && SLUG_TO_PLATFORM[serviceParam] && serviceParam !== lastSyncedServiceParam) {
     const nextPlatform = SLUG_TO_PLATFORM[serviceParam];
     setLastSyncedServiceParam(serviceParam);
     setPlatform(nextPlatform);
+    setSelectedCatalogId('');
     if (nextPlatform === 'YouTube Boost') {
       setObjective('Video Views');
       setServiceType('YouTube Video Boost');
@@ -445,6 +449,27 @@ function DashboardContent() {
     [activeCombos, selectedComboId]
   );
 
+  const activePlatformCatalog = useMemo(() => {
+    const allItems =
+      settings.serviceCatalog && settings.serviceCatalog.length > 0
+        ? settings.serviceCatalog
+        : DEFAULT_SETTINGS.serviceCatalog || [];
+    return allItems.filter((item) => item.platform === platform && item.active !== false);
+  }, [settings.serviceCatalog, platform]);
+
+  const filteredFollowerCatalog = useMemo(() => {
+    if (platform !== 'FB Followers') return activePlatformCatalog;
+    const byType = activePlatformCatalog.filter(
+      (item) => !item.engagementType || item.engagementType === engagementType
+    );
+    return byType.length > 0 ? byType : activePlatformCatalog;
+  }, [activePlatformCatalog, engagementType, platform]);
+
+  const selectedCatalogItem: ServiceCatalogItem | null = useMemo(() => {
+    const pool = platform === 'FB Followers' ? filteredFollowerCatalog : activePlatformCatalog;
+    return pool.find((item) => item.id === selectedCatalogId) || pool[0] || null;
+  }, [platform, filteredFollowerCatalog, activePlatformCatalog, selectedCatalogId]);
+
   const availableChannels = useMemo(() => {
     const active = settings.activePaymentMethods || DEFAULT_SETTINGS.activePaymentMethods;
     const channels: PaymentMethod[] = [];
@@ -469,14 +494,31 @@ function DashboardContent() {
     const rates = settings.packageRatesBDT || DEFAULT_SETTINGS.packageRatesBDT!;
     const promoPct = appliedPromo?.discountPercent || 0;
 
+    if (selectedCatalogItem && selectedCatalogItem.unit === 'fixed_bdt' && selectedCatalogItem.priceBDT > 0) {
+      const fixedBase = Math.max(10, Math.round(selectedCatalogItem.priceBDT));
+      const calc = calculateFixedPackageBDT(fixedBase, promoPct, resellerPct);
+      return {
+        budgetUSD: Math.max(1, Math.round((fixedBase / usdRate) * 100) / 100),
+        ...calc,
+        usdRate,
+        resellerPct,
+        isFixedBDT: true,
+        rateLabel: `৳${selectedCatalogItem.priceBDT.toLocaleString()} (${selectedCatalogItem.badge || 'Fixed'})`,
+      };
+    }
+
     if (platform === 'FB Followers') {
       const qty = Math.max(100, Math.floor(Number(followerQuantity) || 1000));
-      const per1k =
+      const fallbackPer1k =
         engagementType === 'Likes/Reactions'
           ? rates.fbLikesPer1kBDT
           : engagementType === 'Video Views'
             ? rates.fbVideoViewsPer1kBDT
             : rates.fbFollowersPer1kBDT;
+      const per1k =
+        selectedCatalogItem && selectedCatalogItem.priceBDT > 0
+          ? selectedCatalogItem.priceBDT
+          : fallbackPer1k;
       const fixedBase = Math.max(10, Math.round((qty / 1000) * per1k));
       const calc = calculateFixedPackageBDT(fixedBase, promoPct, resellerPct);
       return {
@@ -485,13 +527,17 @@ function DashboardContent() {
         usdRate,
         resellerPct,
         isFixedBDT: true,
-        rateLabel: `৳${per1k}/1K ${engagementType}`,
+        rateLabel: `৳${per1k}/1K · ${selectedCatalogItem?.badge || engagementType}`,
       };
     }
 
     if (platform === 'Group Promotion') {
       const posts = Math.max(1, Math.floor(Number(groupPostCount) || 1));
-      const fixedBase = Math.max(10, Math.round(posts * rates.groupPromoPerPostBDT));
+      const perPost =
+        selectedCatalogItem && selectedCatalogItem.priceBDT > 0
+          ? selectedCatalogItem.priceBDT
+          : rates.groupPromoPerPostBDT;
+      const fixedBase = Math.max(10, Math.round(posts * perPost));
       const calc = calculateFixedPackageBDT(fixedBase, promoPct, resellerPct);
       return {
         budgetUSD: Math.max(1, Math.round((fixedBase / usdRate) * 100) / 100),
@@ -499,16 +545,17 @@ function DashboardContent() {
         usdRate,
         resellerPct,
         isFixedBDT: true,
-        rateLabel: `৳${rates.groupPromoPerPostBDT}/Post`,
+        rateLabel: `৳${perPost}/Post`,
       };
     }
 
     if (platform === 'Animation Video') {
       const durMin = Math.max(0.5, Number(videoDurationMin) || 1);
-      const fixedBase = Math.max(
-        50,
-        Math.round(rates.animationBaseBDT + durMin * rates.animationPerMinBDT)
-      );
+      const perMin =
+        selectedCatalogItem && selectedCatalogItem.priceBDT > 0
+          ? selectedCatalogItem.priceBDT
+          : rates.animationPerMinBDT;
+      const fixedBase = Math.max(50, Math.round(rates.animationBaseBDT + durMin * perMin));
       const calc = calculateFixedPackageBDT(fixedBase, promoPct, resellerPct);
       return {
         budgetUSD: Math.max(1, Math.round((fixedBase / usdRate) * 100) / 100),
@@ -516,7 +563,7 @@ function DashboardContent() {
         usdRate,
         resellerPct,
         isFixedBDT: true,
-        rateLabel: `৳${rates.animationBaseBDT} + ৳${rates.animationPerMinBDT}/min`,
+        rateLabel: `৳${rates.animationBaseBDT} + ৳${perMin}/min`,
       };
     }
 
@@ -550,6 +597,7 @@ function DashboardContent() {
     engagementType,
     groupPostCount,
     videoDurationMin,
+    selectedCatalogItem,
   ]);
 
   function toggleCountry(country: string) {
@@ -742,13 +790,16 @@ function DashboardContent() {
         serviceType:
           platform === 'Combo Packages' && selectedCombo
             ? selectedCombo.name
-            : platform === 'FB Followers'
-              ? `${(resolvedQty || 1000).toLocaleString()} ${engagementType}`
-              : platform === 'Group Promotion'
-                ? `${resolvedQty || 1} Group Post(s)`
-                : platform === 'Animation Video'
-                  ? `${videoStyle} (${videoCategory})`
-                  : serviceType,
+            : selectedCatalogItem
+              ? selectedCatalogItem.title
+              : platform === 'FB Followers'
+                ? `${(resolvedQty || 1000).toLocaleString()} ${engagementType}`
+                : platform === 'Group Promotion'
+                  ? `${resolvedQty || 1} Group Post(s)`
+                  : platform === 'Animation Video'
+                    ? `${videoStyle} (${videoCategory})`
+                    : serviceType,
+        ...(selectedCatalogItem ? { catalogItemId: selectedCatalogItem.id } : {}),
         ...(platform === 'Combo Packages' && selectedCombo
           ? { comboPackageId: selectedCombo.id }
           : {}),
@@ -1485,8 +1536,11 @@ function DashboardContent() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <span className="font-mono font-bold text-white">{ord.orderId}</span>
-                        <p className="font-semibold text-blue-300">
-                          {ord.platform} · {ord.serviceType}
+                        <p className="mt-0.5 flex items-center gap-1.5 font-semibold text-blue-300">
+                          <PlatformIcon platform={ord.platform} size={14} />
+                          <span>
+                            {ord.platform} · {ord.serviceType}
+                          </span>
                         </p>
                       </div>
                       <span
@@ -1558,10 +1612,15 @@ function DashboardContent() {
                 className="group flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-950/90 p-5 text-left transition hover:-translate-y-0.5 hover:border-blue-500/70 hover:bg-slate-900"
               >
                 <div>
-                  <span className="inline-block rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[10px] font-bold text-blue-300">
-                    {p.sub}
-                  </span>
-                  <h3 className="mt-2.5 text-base font-bold text-white group-hover:text-blue-300">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-800 bg-slate-900">
+                      <PlatformIcon platform={p.id} size={24} />
+                    </span>
+                    <span className="inline-block rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[10px] font-bold text-blue-300">
+                      {p.sub}
+                    </span>
+                  </div>
+                  <h3 className="mt-3 text-base font-bold text-white group-hover:text-blue-300">
                     {bi(p.label, p.labelBn)}
                   </h3>
                 </div>
@@ -1578,8 +1637,10 @@ function DashboardContent() {
       {activeView === 'create' && hasFocusedService && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-500/35 bg-blue-950/20 px-5 py-3.5">
-            <div className="flex items-center gap-2.5">
-              <Target className="h-5 w-5 text-blue-400" />
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-950">
+                <PlatformIcon platform={activePlatformMeta.id} size={24} />
+              </span>
               <div>
                 <p className="text-sm font-bold text-white">
                   {bi(activePlatformMeta.label, activePlatformMeta.labelBn)}
@@ -1761,24 +1822,94 @@ function DashboardContent() {
               {(
                 [
                   { id: 'Followers', en: 'FB Page / Profile Followers', bn: 'ফেসবুক পেজ / প্রোফাইল ফলোয়ার' },
-                  { id: 'Likes/Reactions', en: 'Post Likes / Reactions', bn: 'পোস্ট লাইক / রিঅ্যাকশন' },
+                  { id: 'Likes/Reactions', en: 'Post Reactions / Comments / Review', bn: 'পোস্ট লাইক, কমেন্ট ও রিভিউ' },
                   { id: 'Video Views', en: 'Video / Reels Views', bn: 'ভিডিও / রিলস ভিউজ' },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setEngagementType(item.id)}
-                  className={`rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                  onClick={() => {
+                    setEngagementType(item.id);
+                    setSelectedCatalogId('');
+                  }}
+                  className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
                     engagementType === item.id
                       ? 'border-cyan-400 bg-cyan-600/20 text-white'
                       : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
                   }`}
                 >
-                  {bi(item.en, item.bn)}
+                  <PlatformIcon platform="Facebook Boost" size={18} />
+                  <span>{bi(item.en, item.bn)}</span>
                 </button>
               ))}
             </div>
+
+            {/* SMM-Style Category & Guarantee Selector */}
+            {filteredFollowerCatalog.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-200">
+                    {bi(
+                      'Category & Guarantee (Non-Drop / Hidden / BD Followers)',
+                      'ক্যাটাগরি ও গ্যারান্টি বেছে নিন (ড্রপ / নন-ড্রপ / ১০০% হিডেন / BD ফলোয়ার)'
+                    )}
+                  </span>
+                  {selectedCatalogItem && (
+                    <span className="text-[11px] font-semibold text-emerald-300">
+                      ৳{selectedCatalogItem.priceBDT.toLocaleString()} / 1K
+                    </span>
+                  )}
+                </div>
+
+                <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-900/95 p-2">
+                  {filteredFollowerCatalog.map((item) => {
+                    const isSelected = selectedCatalogItem?.id === item.id;
+                    const isBD =
+                      item.title.toUpperCase().startsWith('BD') ||
+                      item.badge.toUpperCase().includes('BD');
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSelectedCatalogId(item.id)}
+                        className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'border-blue-500 bg-blue-600/20 text-white'
+                            : 'border-transparent bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:bg-slate-950'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <PlatformIcon platform="Facebook Boost" size={18} />
+                          {isBD && (
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                              BD
+                            </span>
+                          )}
+                          <span className="truncate font-semibold">{item.title}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {item.badge && (
+                            <span className="rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
+                              {item.badge}
+                            </span>
+                          )}
+                          <span className="font-mono font-bold text-emerald-300">
+                            ৳{item.priceBDT}/1K
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedCatalogItem?.description && (
+                  <p className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-3 py-2 text-[11px] text-blue-200">
+                    {selectedCatalogItem.description}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div>
               <span className="mb-2 block text-xs font-medium text-slate-300">
@@ -1850,13 +1981,52 @@ function DashboardContent() {
         {platform === 'Group Promotion' && (
           <div className="space-y-4 rounded-xl border border-emerald-500/30 bg-slate-950/85 p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-white">
-                {bi('Paid Facebook Group Promotion Details', 'পেইড ফেসবুক গ্রুপ প্রমোশন তথ্য')}
-              </h3>
+              <div className="flex items-center gap-2">
+                <PlatformIcon platform="Group Promotion" size={20} />
+                <h3 className="text-sm font-bold text-white">
+                  {bi('Paid Facebook Group Promotion Details', 'পেইড ফেসবুক গ্রুপ প্রমোশন তথ্য')}
+                </h3>
+              </div>
               <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
                 {budgetCalc.rateLabel}
               </span>
             </div>
+
+            {activePlatformCatalog.length > 0 && (
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {activePlatformCatalog.map((item) => {
+                  const active = selectedCatalogItem?.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedCatalogId(item.id)}
+                      className={`flex flex-col justify-between rounded-xl border p-3 text-left text-xs transition ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-600/20 text-white'
+                          : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                            {item.badge || 'Group Promo'}
+                          </span>
+                          <span className="font-mono font-extrabold text-emerald-300">
+                            ৳{item.priceBDT.toLocaleString()}
+                            {item.unit === 'per_post' ? '/Post' : ''}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 font-bold text-white">{item.title}</p>
+                        {item.description && (
+                          <p className="mt-1 text-[11px] text-slate-400">{item.description}</p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2">
               {[1, 3, 5, 10, 20].map((cnt) => (
@@ -1922,16 +2092,56 @@ function DashboardContent() {
         {platform === 'Animation Video' && (
           <div className="space-y-4 rounded-xl border border-fuchsia-500/30 bg-slate-950/85 p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-white">
-                {bi(
-                  'Animation & Facebook Reels Video Production',
-                  'কাস্টম অ্যানিমেশন ও ফেসবুক রিলস ভিডিও তৈরি'
-                )}
-              </h3>
+              <div className="flex items-center gap-2">
+                <PlatformIcon platform="Animation Video" size={20} />
+                <h3 className="text-sm font-bold text-white">
+                  {bi(
+                    'Animation & Facebook Reels Video Production',
+                    'কাস্টম অ্যানিমেশন ও ফেসবুক রিলস ভিডিও তৈরি'
+                  )}
+                </h3>
+              </div>
               <span className="rounded-full bg-fuchsia-500/15 px-3 py-1 text-xs font-semibold text-fuchsia-300">
                 {budgetCalc.rateLabel}
               </span>
             </div>
+
+            {activePlatformCatalog.length > 0 && (
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {activePlatformCatalog.map((item) => {
+                  const active = selectedCatalogItem?.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCatalogId(item.id);
+                        setVideoStyle(item.title);
+                      }}
+                      className={`rounded-xl border p-3 text-left text-xs transition ${
+                        active
+                          ? 'border-fuchsia-400 bg-fuchsia-600/20 text-white'
+                          : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full bg-fuchsia-500/15 px-2 py-0.5 text-[10px] font-bold text-fuchsia-300">
+                          {item.badge || 'Custom Video'}
+                        </span>
+                        <span className="font-mono font-bold text-emerald-300">
+                          ৳{item.priceBDT.toLocaleString()}
+                          {item.unit === 'per_min' ? '/min' : ''}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 font-bold text-white">{item.title}</p>
+                      {item.description && (
+                        <p className="mt-1 text-[11px] text-slate-400">{item.description}</p>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
@@ -2089,6 +2299,66 @@ function DashboardContent() {
                           </div>
                           <p className="mt-1.5 text-sm font-bold text-white">{combo.name}</p>
                           <p className="mt-1 text-[11px] text-slate-400">{combo.description}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Admin-Configured Service Package Selector for Boost Platforms */}
+              {platform !== 'Combo Packages' && activePlatformCatalog.length > 0 && (
+                <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/85 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <PlatformIcon platform={platform} size={18} />
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                        {bi(
+                          `Choose ${platform} Tier / Option`,
+                          `${platform}-এর ধরন / প্যাকেজ বেছে নিন`
+                        )}
+                      </span>
+                    </div>
+                    {selectedCatalogItem && (
+                      <span className="text-xs font-semibold text-blue-300">
+                        {selectedCatalogItem.unit === 'fixed_bdt' && selectedCatalogItem.priceBDT > 0
+                          ? `৳${selectedCatalogItem.priceBDT.toLocaleString()} Fixed`
+                          : bi('Dynamic USD Budget', 'ডায়নামিক USD রেট')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {activePlatformCatalog.map((item) => {
+                      const active = selectedCatalogItem?.id === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedCatalogId(item.id);
+                            setServiceType(item.title);
+                          }}
+                          className={`rounded-xl border p-3 text-left text-xs transition ${
+                            active
+                              ? 'border-blue-500 bg-blue-600/20 text-white'
+                              : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-blue-300">
+                              <PlatformIcon platform={platform} size={14} />
+                              <span>{item.badge || platform}</span>
+                            </span>
+                            <span className="font-mono font-bold text-emerald-300">
+                              {item.unit === 'fixed_bdt' && item.priceBDT > 0
+                                ? `৳${item.priceBDT.toLocaleString()}`
+                                : 'USD'}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 font-bold text-white">{item.title}</p>
+                          {item.description && (
+                            <p className="mt-1 text-[11px] text-slate-400">{item.description}</p>
+                          )}
                         </button>
                       );
                     })}

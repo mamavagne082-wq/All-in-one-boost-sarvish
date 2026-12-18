@@ -81,6 +81,12 @@ const SIDEBAR_LINKS = [
 
 const ADMIN_SIDEBAR_LINKS = [
   { href: '/admin?tab=orders', en: 'Orders & Requests', bn: 'অর্ডার ও রিকোয়েস্ট', icon: ClipboardList },
+  {
+    href: '/admin?tab=services',
+    en: 'Services & Pricing Catalog',
+    bn: 'সার্ভিস ও দাম কন্ট্রোল',
+    icon: Layers,
+  },
   { href: '/admin?tab=wallet', en: 'Wallet Approvals', bn: 'ওয়ালেট ও টাকা অ্যাপ্রুভ', icon: Wallet },
   { href: '/admin?tab=users', en: 'Users & Balance Control', bn: 'ইউজার ও ব্যালেন্স কন্ট্রোল', icon: Users },
   {
