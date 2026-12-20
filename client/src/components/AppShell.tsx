@@ -53,6 +53,7 @@ function TwoLineMenuIcon({ className = 'h-5 w-5' }: { className?: string }) {
 const PUBLIC_NAV_LINKS = [
   { href: '/', en: 'Home', bn: 'হোম', icon: Home },
   { href: '/#services', en: 'Services', bn: 'সার্ভিস', icon: Layers },
+  { href: '/pricing', en: 'Rate Chart', bn: 'রেট চার্ট', icon: Tag },
   { href: '/dashboard', en: 'Ad Manager', bn: 'অ্যাড ম্যানেজার', icon: LayoutDashboard },
   { href: '/faq', en: 'FAQ & Guide', bn: 'গাইড ও FAQ', icon: HelpCircle },
   { href: '/help', en: '24/7 Help Service', bn: '২৪/৭ হেল্প সার্ভিস', icon: Headphones },
@@ -61,6 +62,7 @@ const PUBLIC_NAV_LINKS = [
 const SIDEBAR_LINKS = [
   { href: '/', en: 'Home', bn: 'হোম', icon: Home },
   { href: '/#services', en: 'Agency Services', bn: 'আমাদের সার্ভিসসমূহ', icon: Layers },
+  { href: '/pricing', en: 'Rate Chart', bn: 'রেট চার্ট', icon: Tag },
   { href: '/dashboard', en: 'Ad Manager & Create', bn: 'অ্যাড ম্যানেজার', icon: LayoutDashboard },
   {
     href: '/dashboard?view=orders',

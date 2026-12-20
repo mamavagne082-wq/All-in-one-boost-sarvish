@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Send,
   ShieldCheck,
+  Tag,
   Target,
   UserPlus,
 } from 'lucide-react';
@@ -248,6 +249,13 @@ export default function HomePage() {
 
           {/* Direct Support Buttons */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs">
+            <Link
+              href="/pricing"
+              className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-3.5 py-1.5 font-semibold text-indigo-200 hover:bg-indigo-500/25"
+            >
+              <Tag className="h-3.5 w-3.5" />
+              <span>{bi('Live Rate Chart & Pricing', 'লাইভ রেট চার্ট ও প্রাইস')}</span>
+            </Link>
             <a
               href={contactLinks.fb}
               target="_blank"
@@ -292,13 +300,22 @@ export default function HomePage() {
                 )}
               </p>
             </div>
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-400 hover:text-blue-300"
-            >
-              <span>{bi('Open User Ads Manager', 'ইউজার অ্যাডস ম্যানেজার খুলুন')}</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/pricing"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/20"
+              >
+                <Tag className="h-3.5 w-3.5" />
+                <span>{bi('View Rate Chart', 'রেট চার্ট দেখুন')}</span>
+              </Link>
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-400 hover:text-blue-300"
+              >
+                <span>{bi('Open User Ads Manager', 'ইউজার অ্যাডস ম্যানেজার খুলুন')}</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

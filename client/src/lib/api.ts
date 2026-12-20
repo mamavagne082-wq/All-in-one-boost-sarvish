@@ -965,6 +965,52 @@ export async function updateAdminSettings(
   return handleJson(res);
 }
 
+export interface AdminAlertsConfig {
+  enabled: boolean;
+  adminChatId: string;
+  hasBotToken: boolean;
+  botTokenPreview: string;
+  whatsappAlertPhone: string;
+  hasWhatsappApiKey: boolean;
+}
+
+export async function fetchAdminAlertsConfig(): Promise<{
+  success: boolean;
+  config: AdminAlertsConfig;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/alerts-config`, {
+    headers: authHeaders(),
+    cache: 'no-store',
+  });
+  return handleJson(res);
+}
+
+export async function updateAdminAlertsConfig(payload: {
+  enabled?: boolean;
+  botToken?: string;
+  adminChatId?: string;
+  whatsappAlertPhone?: string;
+  whatsappApiKey?: string;
+}): Promise<{ success: boolean; config: AdminAlertsConfig }> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/alerts-config`, {
+    method: 'PUT',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function testAdminAlerts(): Promise<{
+  success: boolean;
+  message: string;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/alerts-config/test`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  return handleJson(res);
+}
+
 // Notifications
 export async function fetchNotifications(): Promise<{
   success: boolean;

@@ -1162,6 +1162,13 @@ app.get(
   }
 );
 
+function sanitizePublicSettings<T extends { telegramConfig?: unknown }>(raw: T) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const rest = { ...raw };
+  delete rest.telegramConfig;
+  return rest;
+}
+
 // ========================
 // PUBLIC & ADMIN SETTINGS
 // ========================
@@ -1171,7 +1178,7 @@ app.get(
   async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const settings = await getOrSeedSettings();
-      res.json({ success: true, settings });
+      res.json({ success: true, settings: sanitizePublicSettings(settings) });
     } catch (err) {
       next(err);
     }
@@ -1399,7 +1406,145 @@ app.put(
         });
       }
 
-      res.json({ success: true, settings: updated });
+      res.json({ success: true, settings: updated ? sanitizePublicSettings(updated) : updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.get(
+  '/api/admin/alerts-config',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const doc = await getOrSeedSettings();
+      const cfg = doc.telegramConfig || DEFAULT_SETTINGS_DATA.telegramConfig;
+      const effectiveToken = cfg.botToken?.trim() || process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
+      const effectiveChatId =
+        cfg.adminChatId?.trim() || process.env.TELEGRAM_ADMIN_CHAT_ID?.trim() || '';
+      const effectiveWaPhone =
+        cfg.whatsappAlertPhone?.trim() || process.env.WHATSAPP_ALERT_PHONE?.trim() || '';
+      const effectiveWaKey =
+        cfg.whatsappApiKey?.trim() || process.env.WHATSAPP_CALLMEBOT_API_KEY?.trim() || '';
+
+      res.json({
+        success: true,
+        config: {
+          enabled: cfg.enabled !== false,
+          adminChatId: effectiveChatId,
+          hasBotToken: Boolean(effectiveToken),
+          botTokenPreview: effectiveToken
+            ? `${effectiveToken.slice(0, 8)}...${effectiveToken.slice(-4)}`
+            : '',
+          whatsappAlertPhone: effectiveWaPhone,
+          hasWhatsappApiKey: Boolean(effectiveWaKey),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.put(
+  '/api/admin/alerts-config',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const prevDoc = await getOrSeedSettings();
+      const prev = prevDoc.telegramConfig || DEFAULT_SETTINGS_DATA.telegramConfig;
+      const {
+        enabled,
+        botToken,
+        adminChatId,
+        whatsappAlertPhone,
+        whatsappApiKey,
+      } = req.body ?? {};
+
+      const nextCfg = {
+        enabled: typeof enabled === 'boolean' ? enabled : prev.enabled !== false,
+        botToken:
+          typeof botToken === 'string' && botToken.trim() ? botToken.trim() : prev.botToken || '',
+        adminChatId:
+          typeof adminChatId === 'string' ? adminChatId.trim() : prev.adminChatId || '',
+        whatsappAlertPhone:
+          typeof whatsappAlertPhone === 'string'
+            ? whatsappAlertPhone.trim()
+            : prev.whatsappAlertPhone || '',
+        whatsappApiKey:
+          typeof whatsappApiKey === 'string' && whatsappApiKey.trim()
+            ? whatsappApiKey.trim()
+            : prev.whatsappApiKey || '',
+      };
+
+      await Settings.findOneAndUpdate(
+        { key: 'global' },
+        { $set: { telegramConfig: nextCfg, updatedAt: new Date() } },
+        { new: true }
+      );
+
+      res.json({
+        success: true,
+        config: {
+          enabled: nextCfg.enabled,
+          adminChatId: nextCfg.adminChatId || process.env.TELEGRAM_ADMIN_CHAT_ID?.trim() || '',
+          hasBotToken: Boolean(nextCfg.botToken || process.env.TELEGRAM_BOT_TOKEN?.trim()),
+          botTokenPreview: nextCfg.botToken
+            ? `${nextCfg.botToken.slice(0, 8)}...${nextCfg.botToken.slice(-4)}`
+            : '',
+          whatsappAlertPhone: nextCfg.whatsappAlertPhone,
+          hasWhatsappApiKey: Boolean(
+            nextCfg.whatsappApiKey || process.env.WHATSAPP_CALLMEBOT_API_KEY?.trim()
+          ),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/admin/alerts-config/test',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const result = await sendTelegramAdminAlert({
+        event: 'TEST_ALERT',
+        orderId: 'TEST-ALERT-01',
+        clientName: req.user?.name || 'Admin',
+        phone: process.env.ADMIN_PHONE || '+8801700000000',
+        amountBDT: 500,
+        amountUSD: 4,
+        paymentMethod: 'bKash',
+        trxId: 'TESTTRX123',
+        platform: 'Facebook Boost',
+        serviceType: 'Test Notification',
+        status: 'Test OK',
+      });
+
+      if (!result.telegramSent && !result.whatsappSent) {
+        res.status(400).json({
+          success: false,
+          message:
+            result.error ||
+            'Alert was not delivered. Save your Telegram Bot Token + Admin Chat ID (and send /start to your bot) first.',
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        result,
+        message: `Test alert sent (Telegram: ${result.telegramSent ? 'OK' : 'Skipped'}, WhatsApp: ${result.whatsappSent ? 'OK' : 'Skipped'}).`,
+      });
     } catch (err) {
       next(err);
     }
@@ -1526,6 +1671,19 @@ app.post(
         return;
       }
 
+      const normalizedTrxId = String(trxId).trim().toUpperCase();
+      const [dupTx, dupOrder] = await Promise.all([
+        WalletTransaction.exists({ trxId: normalizedTrxId, status: { $ne: 'Rejected' } }),
+        Order.exists({ trxId: normalizedTrxId, status: { $ne: 'Rejected' } }),
+      ]);
+      if (dupTx || dupOrder) {
+        res.status(409).json({
+          success: false,
+          message: `Duplicate TrxID (${normalizedTrxId}): This Transaction ID has already been submitted. Please check your TrxID.`,
+        });
+        return;
+      }
+
       const tx = await WalletTransaction.create({
         txId: generateWalletTxId(),
         userId: req.user!.userId,
@@ -1533,7 +1691,7 @@ app.post(
         amountBDT: amount,
         paymentMethod,
         senderNumber: String(senderNumber).trim(),
-        trxId: String(trxId).trim().toUpperCase(),
+        trxId: normalizedTrxId,
         status: 'Pending',
         note: `Offline wallet deposit via ${paymentMethod}`,
       });
@@ -1547,14 +1705,16 @@ app.post(
       });
 
       void sendTelegramAdminAlert({
-        event: 'NEW_ORDER',
+        event: 'WALLET_TOPUP',
         orderId: tx.txId,
+        clientName: req.user!.name,
         phone: tx.senderNumber,
         amountBDT: tx.amountBDT,
         amountUSD: 0,
         paymentMethod: `Wallet Deposit (${paymentMethod})`,
         trxId: tx.trxId,
         platform: 'Wallet Top-up',
+        serviceType: 'Offline Balance Request',
         status: 'Pending',
       });
 
@@ -1737,6 +1897,18 @@ app.post(
           res.status(400).json({
             success: false,
             message: 'Valid Transaction ID (TrxID) is required.',
+          });
+          return;
+        }
+        const cleanOrderTrxId = trxId.trim().toUpperCase();
+        const [dupOrder, dupDeposit] = await Promise.all([
+          Order.exists({ trxId: cleanOrderTrxId, status: { $ne: 'Rejected' } }),
+          WalletTransaction.exists({ trxId: cleanOrderTrxId, status: { $ne: 'Rejected' } }),
+        ]);
+        if (dupOrder || dupDeposit) {
+          res.status(409).json({
+            success: false,
+            message: `Duplicate TrxID (${cleanOrderTrxId}): This Transaction ID has already been used for an order or wallet top-up.`,
           });
           return;
         }
@@ -2115,12 +2287,15 @@ app.post(
       void sendTelegramAdminAlert({
         event: isWalletPay ? 'PAYMENT_VERIFIED' : 'NEW_ORDER',
         orderId: createdOrder.orderId,
+        clientName: req.user!.name,
         phone: createdOrder.senderNumber,
         amountBDT: createdOrder.totalBDT,
         amountUSD: createdOrder.budgetUSD,
         paymentMethod: createdOrder.paymentMethod,
         trxId: createdOrder.trxId,
         platform: createdOrder.platform,
+        serviceType: createdOrder.serviceType,
+        postUrl: createdOrder.postUrl,
         status: createdOrder.status,
       });
 
@@ -2407,6 +2582,32 @@ async function handleAdminOrderUpdate(
 
     await existing.save();
 
+    // Auto-refund to client wallet when Admin rejects a paid or wallet-funded order
+    let autoRefundedJustNow = false;
+    if (
+      existing.status === 'Rejected' &&
+      !existing.refundedToWallet &&
+      (existing.paymentMethod === 'Wallet' || existing.paymentVerified)
+    ) {
+      await User.findByIdAndUpdate(existing.userId, {
+        $inc: { walletBalanceBDT: existing.totalBDT },
+      });
+      await WalletTransaction.create({
+        txId: generateWalletTxId(),
+        userId: existing.userId,
+        type: 'refund',
+        amountBDT: existing.totalBDT,
+        paymentMethod: existing.paymentMethod,
+        senderNumber: 'SYSTEM_REFUND',
+        trxId: `RFD-${existing.orderId}`,
+        status: 'Approved',
+        note: `Refunded for Order #${existing.orderId}`,
+      });
+      existing.refundedToWallet = true;
+      await existing.save();
+      autoRefundedJustNow = true;
+    }
+
     if (metrics || existing.metrics.reach > 0) {
       existing.performanceSeries = appendPerformancePoint(
         existing.performanceSeries,
@@ -2429,7 +2630,15 @@ async function handleAdminOrderUpdate(
       });
     }
 
-    if (videoDeliveredJustNow) {
+    if (autoRefundedJustNow) {
+      await Notification.create({
+        targetUserId: existing.userId,
+        targetRole: 'user',
+        title: `Order Refunded (${existing.orderId})`,
+        message: `Order #${existing.orderId} was rejected/cancelled and ৳${existing.totalBDT.toLocaleString()} has been automatically refunded to your AM Boost Wallet.`,
+        type: 'wallet',
+      });
+    } else if (videoDeliveredJustNow) {
       await Notification.create({
         targetUserId: existing.userId,
         targetRole: 'user',

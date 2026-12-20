@@ -99,6 +99,13 @@ export interface ISettings extends Document {
     niches: string[];
   };
   requireUserLoginOtp: boolean;
+  telegramConfig: {
+    enabled: boolean;
+    botToken: string;
+    adminChatId: string;
+    whatsappAlertPhone: string;
+    whatsappApiKey: string;
+  };
   updatedAt: Date;
 }
 
@@ -302,6 +309,13 @@ const SettingsSchema = new Schema<ISettings>(
     requireUserLoginOtp: {
       type: Boolean,
       default: true,
+    },
+    telegramConfig: {
+      enabled: { type: Boolean, default: true },
+      botToken: { type: String, default: '', trim: true },
+      adminChatId: { type: String, default: '', trim: true },
+      whatsappAlertPhone: { type: String, default: '', trim: true },
+      whatsappApiKey: { type: String, default: '', trim: true },
     },
     updatedAt: {
       type: Date,
@@ -696,4 +710,11 @@ export const DEFAULT_SETTINGS_DATA = {
     ],
   },
   requireUserLoginOtp: true,
+  telegramConfig: {
+    enabled: true,
+    botToken: '',
+    adminChatId: '',
+    whatsappAlertPhone: '',
+    whatsappApiKey: '',
+  },
 };

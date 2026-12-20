@@ -113,6 +113,7 @@ export interface IOrder extends Document {
   senderNumber: string;
   trxId: string;
   paymentVerified: boolean;
+  refundedToWallet: boolean;
   pageAccessGranted: boolean;
   disclaimerAccepted: boolean;
   complianceFlagged: boolean;
@@ -359,6 +360,10 @@ const OrderSchema = new Schema<IOrder>(
       uppercase: true,
     },
     paymentVerified: {
+      type: Boolean,
+      default: false,
+    },
+    refundedToWallet: {
       type: Boolean,
       default: false,
     },

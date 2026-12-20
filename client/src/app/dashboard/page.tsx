@@ -31,12 +31,14 @@ import {
   Play,
   PlusCircle,
   RefreshCw,
+  Search,
   Send,
   ShieldCheck,
   Tag,
   Target,
   UserPlus,
   Wallet,
+  X,
   Zap,
 } from 'lucide-react';
 import { AiAdCopyGenerator } from '@/components/AiAdCopyGenerator';
@@ -259,6 +261,8 @@ function DashboardContent() {
   const [scriptNotes, setScriptNotes] = useState<string>('');
   const [selectedCatalogId, setSelectedCatalogId] = useState<string>('');
   const [followerMenuOpen, setFollowerMenuOpen] = useState(true);
+  const [followerSearchQuery, setFollowerSearchQuery] = useState('');
+  const [copiedPayKey, setCopiedPayKey] = useState<string | null>(null);
   const [followerQualityFilter, setFollowerQualityFilter] = useState<
     'all' | 'bd' | 'nondrop' | 'drop' | 'bot'
   >('all');
@@ -468,18 +472,30 @@ function DashboardContent() {
       (item) => !item.engagementType || item.engagementType === engagementType
     );
     const pool = byType.length > 0 ? byType : activePlatformCatalog;
-    if (followerQualityFilter === 'all') return pool;
-
-    const qualityFiltered = pool.filter((item) => {
-      const hay = `${item.title} ${item.badge} ${item.description}`.toLowerCase();
-      if (followerQualityFilter === 'bd') return hay.includes('bd') || hay.includes('bangladesh');
-      if (followerQualityFilter === 'nondrop') return hay.includes('non drop') || hay.includes('non-drop') || hay.includes('stable');
-      if (followerQualityFilter === 'drop') return hay.includes('drop') && !hay.includes('non drop') && !hay.includes('non-drop');
-      if (followerQualityFilter === 'bot') return hay.includes('bot') || hay.includes('cheap');
-      return true;
-    });
-    return qualityFiltered.length > 0 ? qualityFiltered : pool;
-  }, [activePlatformCatalog, engagementType, platform, followerQualityFilter]);
+    const qualityPool =
+      followerQualityFilter === 'all'
+        ? pool
+        : pool.filter((item) => {
+            const hay = `${item.title} ${item.badge} ${item.description}`.toLowerCase();
+            if (followerQualityFilter === 'bd')
+              return hay.includes('bd') || hay.includes('bangladesh');
+            if (followerQualityFilter === 'nondrop')
+              return hay.includes('non drop') || hay.includes('non-drop') || hay.includes('stable');
+            if (followerQualityFilter === 'drop')
+              return (
+                hay.includes('drop') && !hay.includes('non drop') && !hay.includes('non-drop')
+              );
+            if (followerQualityFilter === 'bot')
+              return hay.includes('bot') || hay.includes('cheap');
+            return true;
+          });
+    const baseList = qualityPool.length > 0 ? qualityPool : pool;
+    const q = followerSearchQuery.trim().toLowerCase();
+    if (!q) return baseList;
+    return baseList.filter((item) =>
+      `${item.title} ${item.badge} ${item.description}`.toLowerCase().includes(q)
+    );
+  }, [activePlatformCatalog, engagementType, platform, followerQualityFilter, followerSearchQuery]);
 
   const selectedCatalogItem: ServiceCatalogItem | null = useMemo(() => {
     const pool = platform === 'FB Followers' ? filteredFollowerCatalog : activePlatformCatalog;
@@ -648,6 +664,19 @@ function DashboardContent() {
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       setCopiedLink(false);
+    }
+  }
+
+  async function handleCopyPayAccount(key: string, rawAccount: string) {
+    try {
+      const cleaned = rawAccount.replace(/\s*\([^)]*\)/g, '').trim() || rawAccount.trim();
+      await navigator.clipboard.writeText(cleaned);
+      setCopiedPayKey(key);
+      setTimeout(() => {
+        setCopiedPayKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch {
+      setCopiedPayKey(null);
     }
   }
 
@@ -1288,18 +1317,33 @@ function DashboardContent() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
-                {bi('Send', 'পাঠান')} ৳{Number(depositAmountBDT || 0).toLocaleString()} {bi('to', '→')}{' '}
-                <strong>
-                  {depositMethod === 'bKash'
+              {(() => {
+                const topupAccount =
+                  depositMethod === 'bKash'
                     ? settings.paymentAccounts.bkash
                     : depositMethod === 'Nagad'
                       ? settings.paymentAccounts.nagad
                       : depositMethod === 'Rocket'
                         ? settings.paymentAccounts.rocket
-                        : settings.paymentAccounts.binance}
-                </strong>
-              </div>
+                        : settings.paymentAccounts.binance;
+                const isCopied = copiedPayKey === 'topup';
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+                    <div>
+                      {bi('Send', 'পাঠান')} ৳{Number(depositAmountBDT || 0).toLocaleString()}{' '}
+                      {bi('to', '→')} <strong>{topupAccount}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPayAccount('topup', topupAccount)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-600/30 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-600/50"
+                    >
+                      {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      <span>{isCopied ? bi('Copied', 'কপি হয়েছে') : bi('Copy Number', 'নম্বর কপি')}</span>
+                    </button>
+                  </div>
+                );
+              })()}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <input
@@ -1921,6 +1965,31 @@ function DashboardContent() {
 
                 {followerMenuOpen && (
                   <div className="space-y-2 rounded-xl border border-slate-700 bg-slate-900/95 p-2.5 shadow-xl">
+                    {/* Live Search Bar Inside Dropdown */}
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={followerSearchQuery}
+                        onChange={(e) => setFollowerSearchQuery(e.target.value)}
+                        placeholder={bi(
+                          'Search category (e.g. BD, Hidden, Vn, Non-Drop, Bot, React)...',
+                          'ক্যাটাগরি খুঁজুন (যেমন: BD, Hidden, Vn, Non-Drop, Bot, React)...'
+                        )}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-8 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500"
+                      />
+                      {followerSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setFollowerSearchQuery('')}
+                          aria-label="Clear search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
                     {/* Quick Follower Quality Filters */}
                     <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-2">
                       {(
@@ -3057,11 +3126,29 @@ function DashboardContent() {
             </div>
           ) : (
             <>
-              <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-4 py-2.5 text-xs text-blue-200">
-                <strong>
-                  Send ৳{budgetCalc.totalBDT.toLocaleString()} to {paymentMethod}:
-                </strong>{' '}
-                {activePaymentAccount}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-4 py-2.5 text-xs text-blue-200">
+                <div>
+                  <strong>
+                    Send ৳{budgetCalc.totalBDT.toLocaleString()} to {paymentMethod}:
+                  </strong>{' '}
+                  {activePaymentAccount}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPayAccount('order-pay', activePaymentAccount)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-400/40 bg-blue-600/30 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-600/50"
+                >
+                  {copiedPayKey === 'order-pay' ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>
+                    {copiedPayKey === 'order-pay'
+                      ? bi('Copied', 'কপি হয়েছে')
+                      : bi('Copy Number', 'নম্বর কপি')}
+                  </span>
+                </button>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">

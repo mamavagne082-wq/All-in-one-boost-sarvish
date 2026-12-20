@@ -5,6 +5,7 @@ import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'reac
 import {
   AlertTriangle,
   Ban,
+  Bell,
   Check,
   CheckCircle2,
   Clapperboard,
@@ -12,6 +13,7 @@ import {
   Clock,
   Copy,
   DollarSign,
+  Download,
   ExternalLink,
   Eye,
   KeyRound,
@@ -45,6 +47,7 @@ import { OtpChallengeBox } from '@/components/OtpChallengeBox';
 import { PasswordInput } from '@/components/PasswordInput';
 import { PlatformIcon } from '@/components/PlatformIcon';
 import {
+  AdminAlertsConfig,
   AdminUserRow,
   AgencySettings,
   AuthUser,
@@ -68,6 +71,7 @@ import {
   createAdminPromo,
   createAdminUser,
   deleteAdminPromo,
+  fetchAdminAlertsConfig,
   fetchAdminDeposits,
   fetchAdminPromos,
   fetchAdminThreads,
@@ -84,8 +88,10 @@ import {
   reviewWalletDeposit,
   sendSupportMessage,
   setStoredSession,
+  testAdminAlerts,
   toggleBanUser,
   toggleResellerRole,
+  updateAdminAlertsConfig,
   updateAdminOrder,
   updateAdminPromo,
   updateAdminSettings,
@@ -218,6 +224,20 @@ function AdminControlContent() {
   const [newComboDesc, setNewComboDesc] = useState('');
   const [newComboUSD, setNewComboUSD] = useState('15');
   const [newComboDays, setNewComboDays] = useState('7');
+
+  // Instant Telegram / WhatsApp alert settings
+  const [alertsConfig, setAlertsConfig] = useState<AdminAlertsConfig>({
+    enabled: true,
+    adminChatId: '',
+    hasBotToken: false,
+    botTokenPreview: '',
+    whatsappAlertPhone: '',
+    hasWhatsappApiKey: false,
+  });
+  const [alertBotTokenInput, setAlertBotTokenInput] = useState('');
+  const [alertWhatsappApiKeyInput, setAlertWhatsappApiKeyInput] = useState('');
+  const [savingAlerts, setSavingAlerts] = useState(false);
+  const [testingAlerts, setTestingAlerts] = useState(false);
 
   // Services Catalog editor states
   const [catalogPlatformTab, setCatalogPlatformTab] =
@@ -621,7 +641,7 @@ function AdminControlContent() {
   const loadAllAdminData = useCallback(async () => {
     setError(null);
     try {
-      const [ordersRes, usersRes, settingsRes, threadsRes, promosRes, depositsRes] =
+      const [ordersRes, usersRes, settingsRes, threadsRes, promosRes, depositsRes, alertsRes] =
         await Promise.all([
           fetchAllOrders(),
           fetchAdminUsers(),
@@ -629,6 +649,7 @@ function AdminControlContent() {
           fetchAdminThreads(),
           fetchAdminPromos(),
           fetchAdminDeposits(),
+          fetchAdminAlertsConfig().catch(() => null),
         ]);
       setOrders(ordersRes.orders);
       setUsers(usersRes.users);
@@ -636,6 +657,9 @@ function AdminControlContent() {
       setThreads(threadsRes.threads);
       setPromos(promosRes.promos);
       setDeposits(depositsRes.deposits);
+      if (alertsRes?.config) {
+        setAlertsConfig(alertsRes.config);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin console data.');
     }
@@ -993,6 +1017,113 @@ function AdminControlContent() {
     );
   }
 
+  async function handleSaveAlertsConfig(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSavingAlerts(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payload: Parameters<typeof updateAdminAlertsConfig>[0] = {
+        enabled: alertsConfig.enabled,
+        adminChatId: alertsConfig.adminChatId.trim(),
+        whatsappAlertPhone: alertsConfig.whatsappAlertPhone.trim(),
+      };
+      if (alertBotTokenInput.trim()) {
+        payload.botToken = alertBotTokenInput.trim();
+      }
+      if (alertWhatsappApiKeyInput.trim()) {
+        payload.whatsappApiKey = alertWhatsappApiKeyInput.trim();
+      }
+      const res = await updateAdminAlertsConfig(payload);
+      setAlertsConfig(res.config);
+      setAlertBotTokenInput('');
+      setAlertWhatsappApiKeyInput('');
+      setNotice('Telegram / WhatsApp instant alert configuration saved!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save alert configuration.');
+    } finally {
+      setSavingAlerts(false);
+    }
+  }
+
+  async function handleTestAlerts() {
+    setTestingAlerts(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await testAdminAlerts();
+      setNotice(res.message || 'Test alert sent!');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Test alert failed. Verify Bot Token, Chat ID, and press /start on the bot.'
+      );
+    } finally {
+      setTestingAlerts(false);
+    }
+  }
+
+  function handleExportOrdersCsv(list: BoostOrder[]) {
+    const csvCell = (val: unknown) => {
+      const s = String(val ?? '').replace(/\r?\n/g, ' ');
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const headers = [
+      'Order ID',
+      'Date',
+      'Client Name',
+      'Client Phone',
+      'Client Email',
+      'Platform',
+      'Service / Package',
+      'Post / Page URL',
+      'Quantity',
+      'Budget USD',
+      'Total BDT',
+      'Duration Days',
+      'Payment Method',
+      'Sender Number',
+      'TrxID',
+      'Payment Verified',
+      'Status',
+    ];
+    const rows = list.map((o) => {
+      const owner = typeof o.userId === 'object' && o.userId ? o.userId : null;
+      return [
+        o.orderId,
+        new Date(o.createdAt).toLocaleString(),
+        owner?.name || '',
+        owner?.phone || '',
+        owner?.email || '',
+        o.platform,
+        o.serviceType,
+        o.postUrl,
+        o.quantity ?? '',
+        o.budgetUSD,
+        o.totalBDT,
+        o.durationDays,
+        o.paymentMethod,
+        o.senderNumber,
+        o.trxId,
+        o.paymentVerified ? 'Yes' : 'No',
+        o.status,
+      ]
+        .map(csvCell)
+        .join(',');
+    });
+    const csvContent = `\uFEFF${[headers.map(csvCell).join(','), ...rows].join('\n')}`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `am-boost-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   async function handleSaveBlacklist(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const keywords = blacklistKeywordsInput
@@ -1046,9 +1177,41 @@ function AdminControlContent() {
   }
 
   const analytics = useMemo(() => {
-    const totalRevenueBDT = orders
-      .filter((o) => o.status !== 'Rejected')
+    const now = new Date();
+    const todayYear = now.getFullYear();
+    const todayMonth = now.getMonth();
+    const todayDate = now.getDate();
+
+    const isSameLocalDay = (iso: string) => {
+      const d = new Date(iso);
+      return (
+        !Number.isNaN(d.getTime()) &&
+        d.getFullYear() === todayYear &&
+        d.getMonth() === todayMonth &&
+        d.getDate() === todayDate
+      );
+    };
+    const isSameLocalMonth = (iso: string) => {
+      const d = new Date(iso);
+      return (
+        !Number.isNaN(d.getTime()) &&
+        d.getFullYear() === todayYear &&
+        d.getMonth() === todayMonth
+      );
+    };
+
+    const nonRejected = orders.filter((o) => o.status !== 'Rejected');
+    const totalRevenueBDT = nonRejected.reduce((sum, o) => sum + (o.totalBDT || 0), 0);
+    const monthlyRevenueBDT = nonRejected
+      .filter((o) => isSameLocalMonth(o.createdAt))
       .reduce((sum, o) => sum + (o.totalBDT || 0), 0);
+    const todayOrdersCount = orders.filter((o) => isSameLocalDay(o.createdAt)).length;
+    const todayTopupBDT = deposits
+      .filter(
+        (d) => d.type === 'deposit' && d.status === 'Approved' && isSameLocalDay(d.createdAt)
+      )
+      .reduce((sum, d) => sum + (d.amountBDT || 0), 0);
+
     const activeCount = orders.filter((o) => o.status === 'Active/Running').length;
     const pendingCount = orders.filter(
       (o) => o.status === 'Pending Verification' || o.status === 'Flagged for Review'
@@ -1057,6 +1220,9 @@ function AdminControlContent() {
     return {
       totalUsers: users.length,
       totalRevenueBDT,
+      monthlyRevenueBDT,
+      todayOrdersCount,
+      todayTopupBDT,
       activeCount,
       pendingCount,
       pendingDeposits,
@@ -1233,6 +1399,38 @@ function AdminControlContent() {
             {bi('Pending / Flagged', 'পেন্ডিং / ফ্ল্যাগড')}
           </span>
           <p className="mt-1 text-2xl font-bold text-amber-300">{analytics.pendingCount}</p>
+        </div>
+      </div>
+
+      {/* Daily & Monthly Sales Pulse */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-blue-500/25 bg-blue-950/20 px-4 py-3">
+          <span className="text-[11px] font-medium text-blue-300">
+            {bi("Today's Orders", 'আজকের মোট অর্ডার')}
+          </span>
+          <p className="mt-0.5 text-lg font-bold text-white">{analytics.todayOrdersCount}</p>
+        </div>
+        <div className="rounded-xl border border-cyan-500/25 bg-cyan-950/20 px-4 py-3">
+          <span className="text-[11px] font-medium text-cyan-300">
+            {bi("Today's Approved Top-Ups", 'আজকের অ্যাপ্রুভড টপ-আপ')}
+          </span>
+          <p className="mt-0.5 text-lg font-bold text-cyan-300">
+            ৳{analytics.todayTopupBDT.toLocaleString()}
+          </p>
+        </div>
+        <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 px-4 py-3">
+          <span className="text-[11px] font-medium text-emerald-300">
+            {bi("This Month's Sales", 'এই মাসের মোট বিক্রি')}
+          </span>
+          <p className="mt-0.5 text-lg font-bold text-emerald-300">
+            ৳{analytics.monthlyRevenueBDT.toLocaleString()}
+          </p>
+        </div>
+        <div className="rounded-xl border border-amber-500/25 bg-amber-950/20 px-4 py-3">
+          <span className="text-[11px] font-medium text-amber-300">
+            {bi('Pending Top-Up Requests', 'পেন্ডিং টপ-আপ রিকোয়েস্ট')}
+          </span>
+          <p className="mt-0.5 text-lg font-bold text-amber-300">{analytics.pendingDeposits}</p>
         </div>
       </div>
 
@@ -1413,18 +1611,33 @@ function AdminControlContent() {
             </div>
           </div>
 
-          <div className="relative max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={bi(
-                'Search Order ID, TrxID, phone, or client name...',
-                'অর্ডার আইডি, TrxID, ফোন বা ক্লায়েন্টের নাম দিয়ে খুঁজুন...'
-              )}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-blue-500"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full max-w-md flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={bi(
+                  'Search Order ID, TrxID, phone, or client name...',
+                  'অর্ডার আইডি, TrxID, ফোন বা ক্লায়েন্টের নাম দিয়ে খুঁজুন...'
+                )}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-blue-500"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => handleExportOrdersCsv(filteredOrders)}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600/15 px-4 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-600/25"
+            >
+              <Download className="h-4 w-4" />
+              <span>
+                {bi(
+                  `Export Orders CSV (${filteredOrders.length})`,
+                  `CSV এক্সপোর্ট (${filteredOrders.length}টি)`
+                )}
+              </span>
+            </button>
           </div>
 
           <div className="divide-y divide-slate-800 rounded-2xl border border-slate-800 bg-slate-900/75">
@@ -3005,6 +3218,149 @@ function AdminControlContent() {
             {savingSettings ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             <span>Save Global Config &amp; Pricing</span>
           </button>
+        </form>
+      )}
+
+      {/* Standalone Instant Alerts Card inside Settings Tab */}
+      {activeTab === 'settings' && (
+        <form
+          onSubmit={handleSaveAlertsConfig}
+          className="space-y-4 rounded-2xl border border-sky-500/30 bg-slate-900/80 p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-base font-bold text-white">
+                <Bell className="h-4 w-4 text-sky-400" />
+                <span>
+                  {bi(
+                    'Instant Telegram (@Hagurahata_bot) & WhatsApp Order Alerts',
+                    'তাৎক্ষণিক Telegram (@Hagurahata_bot) ও WhatsApp নোটিফিকেশন'
+                  )}
+                </span>
+              </h3>
+              <p className="mt-1 text-xs text-slate-400">
+                {bi(
+                  'Receive automatic messages on Telegram (and optional WhatsApp via CallMeBot) whenever a client places an order or submits a wallet top-up.',
+                  'কোনো ইউজার নতুন অর্ডার বা টপ-আপ রিকোয়েস্ট দিলেই সাথে সাথে Telegram বটে (এবং চাইলে WhatsApp-এ) মেসেজ চলে যাবে।'
+                )}
+              </p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200">
+              <input
+                type="checkbox"
+                checked={alertsConfig.enabled}
+                onChange={(e) =>
+                  setAlertsConfig((prev) => ({ ...prev, enabled: e.target.checked }))
+                }
+                className="h-4 w-4 accent-sky-500"
+              />
+              <span>{bi('Alerts Enabled', 'অ্যালার্ট চালু আছে')}</span>
+            </label>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Telegram Bot Token (from @BotFather)
+              </label>
+              <input
+                type="password"
+                value={alertBotTokenInput}
+                onChange={(e) => setAlertBotTokenInput(e.target.value)}
+                placeholder={
+                  alertsConfig.hasBotToken
+                    ? `Saved (${alertsConfig.botTokenPreview}) — leave blank to keep`
+                    : 'Paste your Telegram bot token...'
+                }
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Admin Telegram Chat ID (use @userinfobot)
+              </label>
+              <input
+                type="text"
+                value={alertsConfig.adminChatId}
+                onChange={(e) =>
+                  setAlertsConfig((prev) => ({ ...prev, adminChatId: e.target.value }))
+                }
+                placeholder="e.g. 5829104712"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                WhatsApp Alert Phone (Optional · CallMeBot, with country code)
+              </label>
+              <input
+                type="text"
+                value={alertsConfig.whatsappAlertPhone}
+                onChange={(e) =>
+                  setAlertsConfig((prev) => ({
+                    ...prev,
+                    whatsappAlertPhone: e.target.value,
+                  }))
+                }
+                placeholder="e.g. 8801XXXXXXXXX"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                WhatsApp CallMeBot API Key (Optional)
+              </label>
+              <input
+                type="password"
+                value={alertWhatsappApiKeyInput}
+                onChange={(e) => setAlertWhatsappApiKeyInput(e.target.value)}
+                placeholder={
+                  alertsConfig.hasWhatsappApiKey
+                    ? 'Saved API key — leave blank to keep'
+                    : 'Paste CallMeBot apikey (optional)'
+                }
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-sky-500"
+              />
+            </div>
+          </div>
+
+          <p className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-[11px] text-slate-400">
+            {bi(
+              'First-time setup: Open @Hagurahata_bot in Telegram, tap Start (/start), get your Chat ID from @userinfobot, save both above, then click Send Test Alert.',
+              'প্রথমবার সেটআপ: টেলিগ্রামে @Hagurahata_bot ওপেন করে Start (/start) চাপুন, @userinfobot থেকে আপনার Chat ID নিয়ে উপরে সেভ করুন, তারপর Send Test Alert-এ ক্লিক করুন।'
+            )}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={savingAlerts}
+              className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-60"
+            >
+              {savingAlerts ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              <span>{bi('Save Alert Config', 'অ্যালার্ট কনফিগ সেভ করুন')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTestAlerts}
+              disabled={testingAlerts}
+              className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 disabled:opacity-60"
+            >
+              {testingAlerts ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              <span>{bi('Send Test Alert', 'টেস্ট অ্যালার্ট পাঠান')}</span>
+            </button>
+          </div>
         </form>
       )}
 
