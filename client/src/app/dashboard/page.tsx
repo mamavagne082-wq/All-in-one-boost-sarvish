@@ -307,6 +307,7 @@ function DashboardContent() {
   const hasPickedPaymentRef = useRef(false);
   const [senderNumber, setSenderNumber] = useState('');
   const [trxId, setTrxId] = useState('');
+  const [walletPinInput, setWalletPinInput] = useState('');
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
 
   // Promo code state
@@ -886,7 +887,7 @@ function DashboardContent() {
         ...(attachedAdCopy.trim() ? { adCopy: attachedAdCopy.trim() } : {}),
         paymentMethod,
         ...(isWallet
-          ? {}
+          ? { ...(user?.hasTransactionPin ? { transactionPin: walletPinInput.trim() } : {}) }
           : { senderNumber: senderNumber.trim(), trxId: trxId.trim().toUpperCase() }),
         ...(appliedPromo ? { promoCode: appliedPromo.code } : {}),
         pageAccessGranted,
@@ -905,6 +906,7 @@ function DashboardContent() {
       setPostUrl('');
       setScriptNotes('');
       setTrxId('');
+      setWalletPinInput('');
       setAppliedPromo(null);
       setPromoInput('');
       setPromoFeedback(null);
@@ -3103,7 +3105,7 @@ function DashboardContent() {
           </div>
 
           {paymentMethod === 'Wallet' ? (
-            <div className="space-y-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+            <div className="space-y-3 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
               <p>
                 <strong>{bi('Instant Auto-Deduct Wallet Checkout:', 'অটোমেটিক ওয়ালেট ব্যালেন্স পেমেন্ট:')}</strong>{' '}
                 ৳{budgetCalc.totalBDT.toLocaleString()} will be automatically deducted from your{' '}
@@ -3123,6 +3125,35 @@ function DashboardContent() {
                   </span>
                 )}
               </p>
+              {(user.dailySpendingLimitBDT ?? 0) > 0 && (
+                <p className="text-[11px] text-cyan-200">
+                  {bi('Daily Wallet Limit Active:', 'দৈনিক ওয়ালেট লিমিট চালু:')}{' '}
+                  <strong>৳{(user.dailySpendingLimitBDT ?? 0).toLocaleString()}</strong>
+                </p>
+              )}
+              {user.hasTransactionPin && (
+                <div className="pt-1">
+                  <label
+                    htmlFor="orderWalletPin"
+                    className="mb-1 block text-xs font-bold text-white"
+                  >
+                    {bi('Enter 4-Digit Wallet Transaction PIN *', '৪ সংখ্যার ওয়ালেট ট্রানজেকশন পিন দিন *')}
+                  </label>
+                  <input
+                    id="orderWalletPin"
+                    type="password"
+                    inputMode="numeric"
+                    required
+                    maxLength={4}
+                    value={walletPinInput}
+                    onChange={(e) =>
+                      setWalletPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                    }
+                    placeholder="••••"
+                    className="w-40 rounded-xl border border-emerald-400/60 bg-slate-950 px-3 py-2 text-center font-mono text-sm tracking-widest text-white outline-none focus:border-emerald-400"
+                  />
+                </div>
+              )}
             </div>
           ) : (
             <>

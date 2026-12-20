@@ -14,6 +14,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { usePreferences } from '@/components/AppPreferencesProvider';
+import { BudgetEstimator } from '@/components/BudgetEstimator';
 import { DisclaimerBanner } from '@/components/LegalDisclaimer';
 import { PlatformIcon } from '@/components/PlatformIcon';
 import {
@@ -93,7 +94,7 @@ function formatUnitLabel(unit: CatalogPricingUnit, isBn: boolean): string {
 
 export default function PricingRateChartPage() {
   const router = useRouter();
-  const { bi, lang } = usePreferences();
+  const { bi, lang, formatMoney } = usePreferences();
   const isBn = lang === 'bn';
 
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
@@ -251,13 +252,20 @@ export default function PricingRateChartPage() {
           </div>
           <div className="mt-3 flex items-baseline justify-between border-t border-slate-800 pt-2.5">
             <span className="text-xs text-slate-400">
-              Base ৳{samplePricing.baseBDT.toLocaleString()} + Fee ৳{samplePricing.feeBDT.toLocaleString()} + VAT ৳{samplePricing.vatBDT.toLocaleString()}
+              Base {formatMoney(samplePricing.baseBDT, settings.usdRate)} + Fee{' '}
+              {formatMoney(samplePricing.feeBDT, settings.usdRate)} + VAT{' '}
+              {formatMoney(samplePricing.vatBDT, settings.usdRate)}
             </span>
             <span className="text-xl font-extrabold text-emerald-400">
-              ৳{samplePricing.totalBDT.toLocaleString()}
+              {formatMoney(samplePricing.totalBDT, settings.usdRate)}
             </span>
           </div>
         </div>
+      </div>
+
+      {/* Interactive Live Budget Estimator */}
+      <div className="mt-6">
+        <BudgetEstimator settings={settings} />
       </div>
 
       {/* Filters & Search */}
@@ -409,7 +417,7 @@ export default function PricingRateChartPage() {
                       {formatUnitLabel(item.unit, isBn)}
                     </p>
                     <p className="text-2xl font-extrabold text-emerald-400">
-                      ৳{Number(item.priceBDT || 0).toLocaleString()}
+                      {formatMoney(Number(item.priceBDT || 0), settings.usdRate)}
                     </p>
                   </div>
 
@@ -473,7 +481,7 @@ export default function PricingRateChartPage() {
                         {bi('Live Total (Incl. Fee & VAT)', 'মোট মূল্য (ফি ও ভ্যাটসহ)')}
                       </p>
                       <p className="text-xl font-extrabold text-emerald-400">
-                        ৳{bdt.toLocaleString()}
+                        {formatMoney(bdt, settings.usdRate)}
                       </p>
                     </div>
                     <button

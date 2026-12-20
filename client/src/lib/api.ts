@@ -51,6 +51,13 @@ export interface PerformancePoint {
   conversions: number;
 }
 
+export interface LoginHistoryEntry {
+  loggedInAt: string;
+  ip: string;
+  userAgent: string;
+  method: string;
+}
+
 export interface AuthUser {
   _id: string;
   name: string;
@@ -63,6 +70,10 @@ export interface AuthUser {
   walletBalanceBDT?: number;
   emailVerified?: boolean;
   twoFactorEnabled?: boolean;
+  tokenVersion?: number;
+  hasTransactionPin?: boolean;
+  dailySpendingLimitBDT?: number;
+  loginHistory?: LoginHistoryEntry[];
   createdAt?: string;
 }
 
@@ -164,6 +175,12 @@ export interface AgencySettings {
     niches: string[];
   };
   requireUserLoginOtp?: boolean;
+  maintenanceMode?: {
+    enabled: boolean;
+    messageEn: string;
+    messageBn: string;
+    estimatedReturn: string;
+  };
 }
 
 export interface BoostOrder {
@@ -666,6 +683,12 @@ export const DEFAULT_SETTINGS: AgencySettings = {
     ],
   },
   requireUserLoginOtp: true,
+  maintenanceMode: {
+    enabled: false,
+    messageEn: 'We are currently upgrading AM Boost Service. Please check back shortly.',
+    messageBn: 'আমরা ওয়েবসাইটের আপডেটের কাজ করছি, কিছুক্ষণ পর আবার আসুন।',
+    estimatedReturn: '15-30 minutes',
+  },
 };
 
 // Formula: Total BDT = ((Base USD * USD Rate) + Agency Fee) * (1 + VAT%) - Reseller - Promo
@@ -913,6 +936,28 @@ export async function changePassword(payload: {
   return handleJson(res);
 }
 
+export async function logoutAllDevices(): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/logout-all`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function updateWalletSecurity(payload: {
+  currentPassword: string;
+  transactionPin?: string;
+  removePin?: boolean;
+  dailySpendingLimitBDT?: number;
+}): Promise<{ success: boolean; message: string; user: AuthUser }> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/wallet-security`, {
+    method: 'PUT',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
 export async function requestForgotPasswordOtp(payload: {
   identifier: string;
 }): Promise<OtpChallengeResponse> {
@@ -1119,6 +1164,7 @@ export async function createOrder(payload: {
   paymentMethod: PaymentMethod;
   senderNumber?: string;
   trxId?: string;
+  transactionPin?: string;
   promoCode?: string;
   pageAccessGranted: boolean;
   disclaimerAccepted: boolean;

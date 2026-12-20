@@ -37,6 +37,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Wrench,
   X,
   XCircle,
   Zap,
@@ -3204,6 +3205,114 @@ function AdminControlContent() {
                   type="text"
                   value={audienceNichesInput}
                   onChange={(e) => setAudienceNichesInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Website Maintenance Mode Toggle */}
+          <div className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-950/15 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Wrench className="h-4 w-4 text-amber-400" />
+                  <span>
+                    {bi(
+                      'Website Maintenance Mode Switch',
+                      'ওয়েবসাইট মেইনটেন্যান্স মোড সুইচ'
+                    )}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-400">
+                  {bi(
+                    'Turn on during server updates so visitors see a friendly maintenance notice while Admins keep full access.',
+                    'সার্ভার বা বড় আপডেটের সময় এটি চালু করলে সাধারণ ইউজাররা মেইনটেন্যান্স স্ক্রিন দেখবে, তবে অ্যাডমিন প্যানেল চালু থাকবে।'
+                  )}
+                </p>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-500/40 bg-slate-950 px-3 py-1.5 text-xs font-bold text-amber-200">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.maintenanceMode?.enabled)}
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      maintenanceMode: {
+                        ...(prev.maintenanceMode || DEFAULT_SETTINGS.maintenanceMode!),
+                        enabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="h-4 w-4 accent-amber-500"
+                />
+                <span>
+                  {settings.maintenanceMode?.enabled
+                    ? bi('Maintenance ON', 'মেইনটেন্যান্স চালু')
+                    : bi('Site Live (OFF)', 'সাইট চালু আছে')}
+                </span>
+              </label>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">Notice (English)</label>
+                <input
+                  type="text"
+                  value={
+                    settings.maintenanceMode?.messageEn ??
+                    DEFAULT_SETTINGS.maintenanceMode!.messageEn
+                  }
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      maintenanceMode: {
+                        ...(prev.maintenanceMode || DEFAULT_SETTINGS.maintenanceMode!),
+                        messageEn: e.target.value,
+                      },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">Notice (বাংলা)</label>
+                <input
+                  type="text"
+                  value={
+                    settings.maintenanceMode?.messageBn ??
+                    DEFAULT_SETTINGS.maintenanceMode!.messageBn
+                  }
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      maintenanceMode: {
+                        ...(prev.maintenanceMode || DEFAULT_SETTINGS.maintenanceMode!),
+                        messageBn: e.target.value,
+                      },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-300">Estimated Time</label>
+                <input
+                  type="text"
+                  value={
+                    settings.maintenanceMode?.estimatedReturn ??
+                    DEFAULT_SETTINGS.maintenanceMode!.estimatedReturn
+                  }
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      maintenanceMode: {
+                        ...(prev.maintenanceMode || DEFAULT_SETTINGS.maintenanceMode!),
+                        estimatedReturn: e.target.value,
+                      },
+                    }))
+                  }
+                  placeholder="15-30 minutes"
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
                 />
               </div>

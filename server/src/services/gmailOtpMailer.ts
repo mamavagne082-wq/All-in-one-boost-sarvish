@@ -311,6 +311,84 @@ async function sendViaGmailSmtp(params: {
   throw lastError || new Error('Gmail SMTP connection timed out.');
 }
 
+async function dispatchEmailThroughConfiguredChannel(params: {
+  cleanRecipient: string;
+  subject: string;
+  text: string;
+  html: string;
+  tag: string;
+}): Promise<OtpDeliveryResult> {
+  if (!isGmailConfigured()) {
+    throw new Error(
+      'Email OTP service is not configured. Set GMAIL_WEBHOOK_URL, BREVO_API_KEY, RESEND_API_KEY, or GMAIL_USER + GMAIL_APP_PASSWORD.'
+    );
+  }
+
+  const smtpCreds = getGmailCredentials();
+  const httpsCfg = getHttpsDeliveryConfig();
+
+  // 1. Prefer HTTPS delivery channels (works cleanly on Render Free tier where SMTP ports 465/587 are blocked)
+  if (httpsCfg.webhookUrl) {
+    return sendViaGmailWebhook({
+      webhookUrl: httpsCfg.webhookUrl,
+      webhookSecret: httpsCfg.webhookSecret,
+      toEmail: params.cleanRecipient,
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
+    });
+  }
+
+  if (httpsCfg.brevoApiKey && httpsCfg.senderEmail) {
+    return sendViaBrevoHttps({
+      apiKey: httpsCfg.brevoApiKey,
+      senderEmail: httpsCfg.senderEmail,
+      toEmail: params.cleanRecipient,
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
+    });
+  }
+
+  if (httpsCfg.resendApiKey) {
+    return sendViaResendHttps({
+      apiKey: httpsCfg.resendApiKey,
+      fromEmail: httpsCfg.resendFromEmail,
+      toEmail: params.cleanRecipient,
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
+    });
+  }
+
+  // 2. Fallback to Gmail SMTP over forced IPv4 (ports 587 then 465)
+  if (smtpCreds) {
+    try {
+      return await sendViaGmailSmtp({
+        gmailUser: smtpCreds.user,
+        gmailPass: smtpCreds.pass,
+        cleanRecipient: params.cleanRecipient,
+        subject: params.subject,
+        text: params.text,
+        html: params.html,
+        purpose: (params.tag === 'signup' || params.tag === 'password-reset'
+          ? params.tag
+          : 'login') as OtpPurpose,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/timeout|etimedout|econnrefused|ehostunreach/i.test(msg)) {
+        throw new Error(
+          'Gmail SMTP connection timed out on this server (Render Free blocks outbound SMTP ports 465/587). Add GMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY in Render Environment to deliver OTP over HTTPS.'
+        );
+      }
+      throw err;
+    }
+  }
+
+  throw new Error('No working email transport is configured.');
+}
+
 export async function sendOtpViaGmail(params: {
   toEmail: string;
   otp: string;
@@ -320,15 +398,6 @@ export async function sendOtpViaGmail(params: {
   const { toEmail, otp, purpose, recipientName } = params;
   const cleanRecipient = toEmail.trim().toLowerCase();
   const expiryMin = getOtpExpiryMinutes();
-
-  if (!isGmailConfigured()) {
-    throw new Error(
-      'Email OTP service is not configured. Set GMAIL_WEBHOOK_URL, BREVO_API_KEY, RESEND_API_KEY, or GMAIL_USER + GMAIL_APP_PASSWORD.'
-    );
-  }
-
-  const smtpCreds = getGmailCredentials();
-  const httpsCfg = getHttpsDeliveryConfig();
 
   const actionTitleEn =
     purpose === 'signup'
@@ -372,62 +441,126 @@ export async function sendOtpViaGmail(params: {
     </div>
   `;
 
-  // 1. Prefer HTTPS delivery channels (works cleanly on Render Free tier where SMTP ports 465/587 are blocked)
-  if (httpsCfg.webhookUrl) {
-    return sendViaGmailWebhook({
-      webhookUrl: httpsCfg.webhookUrl,
-      webhookSecret: httpsCfg.webhookSecret,
-      toEmail: cleanRecipient,
+  return dispatchEmailThroughConfiguredChannel({
+    cleanRecipient,
+    subject,
+    text,
+    html,
+    tag: purpose,
+  });
+}
+
+function escapeHtmlEmail(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export async function sendBalanceAddedEmail(params: {
+  toEmail: string;
+  recipientName?: string;
+  amountBDT: number;
+  newBalanceBDT: number;
+  txId: string;
+  paymentMethod: string;
+}): Promise<void> {
+  if (!isGmailConfigured() || !params.toEmail) return;
+  const cleanRecipient = params.toEmail.trim().toLowerCase();
+  const safeName = escapeHtmlEmail(params.recipientName || 'Client');
+  const safeTxId = escapeHtmlEmail(params.txId);
+  const safeMethod = escapeHtmlEmail(params.paymentMethod);
+
+  const subject = `Balance Added! ৳${params.amountBDT.toLocaleString()} credited — AM Boost Service`;
+  const text = `AM Boost Service\n\nHello ${params.recipientName || 'Client'},\nYour wallet top-up has been approved!\nAmount Added: ৳${params.amountBDT.toLocaleString()}\nMethod: ${params.paymentMethod}\nTransaction Ref: ${params.txId}\nCurrent Wallet Balance: ৳${params.newBalanceBDT.toLocaleString()}\n\nThank you for choosing AM Boost Service.`;
+
+  const html = `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 540px; margin: 0 auto; background: #ffffff; color: #0f172a; padding: 28px; border-radius: 14px; border: 1px solid #e2e8f0;">
+      <h2 style="margin: 0 0 6px; color: #16a34a; font-size: 20px;">Balance Added Successfully!</h2>
+      <p style="margin: 0 0 18px; font-size: 13px; color: #475569;">AM Boost Service &bull; ওয়ালেট টপ-আপ অনুমোদিত হয়েছে</p>
+      <p style="font-size: 14px; line-height: 1.6; color: #1e293b;">
+        Hello <strong>${safeName}</strong>,<br/>
+        Great news! Your wallet top-up request has been verified and credited to your account.
+      </p>
+      <div style="margin: 18px 0; padding: 16px; background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px;">
+        <p style="margin: 0 0 6px; font-size: 13px; color: #166534;">Amount Credited (যোগ হওয়া ব্যালেন্স)</p>
+        <p style="margin: 0; font-size: 28px; font-weight: 800; color: #15803d;">+৳${params.amountBDT.toLocaleString()}</p>
+      </div>
+      <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #334155;">
+        <tr><td style="padding: 6px 0; color: #64748b;">Payment Method:</td><td style="padding: 6px 0; font-weight: 600;">${safeMethod}</td></tr>
+        <tr><td style="padding: 6px 0; color: #64748b;">Reference ID:</td><td style="padding: 6px 0; font-family: monospace;">${safeTxId}</td></tr>
+        <tr><td style="padding: 6px 0; color: #64748b;">Current Wallet Balance:</td><td style="padding: 6px 0; font-weight: 700; color: #0f172a;">৳${params.newBalanceBDT.toLocaleString()}</td></tr>
+      </table>
+      <p style="margin-top: 18px; font-size: 12px; color: #64748b;">
+        You can now place 1-click boost orders anytime from your AM Boost Ads Manager.
+      </p>
+    </div>
+  `;
+
+  try {
+    await dispatchEmailThroughConfiguredChannel({
+      cleanRecipient,
       subject,
       text,
       html,
+      tag: 'wallet-approved',
     });
+  } catch (err) {
+    console.error('[EMAIL NOTIFY] Balance Added email error:', err);
   }
+}
 
-  if (httpsCfg.brevoApiKey && httpsCfg.senderEmail) {
-    return sendViaBrevoHttps({
-      apiKey: httpsCfg.brevoApiKey,
-      senderEmail: httpsCfg.senderEmail,
-      toEmail: cleanRecipient,
+export async function sendOrderCompletedEmail(params: {
+  toEmail: string;
+  recipientName?: string;
+  orderId: string;
+  platform: string;
+  serviceType: string;
+  totalBDT: number;
+  postUrl?: string;
+}): Promise<void> {
+  if (!isGmailConfigured() || !params.toEmail) return;
+  const cleanRecipient = params.toEmail.trim().toLowerCase();
+  const safeName = escapeHtmlEmail(params.recipientName || 'Client');
+  const safeOrderId = escapeHtmlEmail(params.orderId);
+  const safePlatform = escapeHtmlEmail(params.platform);
+  const safeService = escapeHtmlEmail(params.serviceType);
+  const safeUrl = escapeHtmlEmail(params.postUrl || '');
+
+  const subject = `Order Completed! #${params.orderId} (${params.platform}) — AM Boost Service`;
+  const text = `AM Boost Service\n\nHello ${params.recipientName || 'Client'},\nYour order #${params.orderId} has been marked as Completed!\nPlatform: ${params.platform}\nService: ${params.serviceType}\nTotal: ৳${params.totalBDT.toLocaleString()}\n\nLog in to your AM Boost Ads Manager to view metrics and download your PDF receipt.`;
+
+  const html = `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 540px; margin: 0 auto; background: #ffffff; color: #0f172a; padding: 28px; border-radius: 14px; border: 1px solid #e2e8f0;">
+      <h2 style="margin: 0 0 6px; color: #1d4ed8; font-size: 20px;">Order Completed!</h2>
+      <p style="margin: 0 0 18px; font-size: 13px; color: #475569;">AM Boost Service &bull; আপনার অর্ডার সফলভাবে সম্পন্ন হয়েছে</p>
+      <p style="font-size: 14px; line-height: 1.6; color: #1e293b;">
+        Hello <strong>${safeName}</strong>,<br/>
+        Your campaign/service order <strong>#${safeOrderId}</strong> is now marked as <strong>Completed</strong>!
+      </p>
+      <table style="width: 100%; margin: 16px 0; border-collapse: collapse; font-size: 13px; color: #334155; background: #f8fafc; border-radius: 10px;">
+        <tr><td style="padding: 8px 12px; color: #64748b;">Order ID:</td><td style="padding: 8px 12px; font-weight: 700; font-family: monospace;">${safeOrderId}</td></tr>
+        <tr><td style="padding: 8px 12px; color: #64748b;">Platform:</td><td style="padding: 8px 12px; font-weight: 600;">${safePlatform}</td></tr>
+        <tr><td style="padding: 8px 12px; color: #64748b;">Service:</td><td style="padding: 8px 12px;">${safeService}</td></tr>
+        <tr><td style="padding: 8px 12px; color: #64748b;">Amount:</td><td style="padding: 8px 12px; font-weight: 700; color: #15803d;">৳${params.totalBDT.toLocaleString()}</td></tr>
+        ${safeUrl ? `<tr><td style="padding: 8px 12px; color: #64748b;">Link:</td><td style="padding: 8px 12px; word-break: break-all;">${safeUrl}</td></tr>` : ''}
+      </table>
+      <p style="font-size: 12px; color: #64748b;">
+        Open your AM Boost Service Ads Manager to inspect final performance metrics and download your PDF invoice/receipt.
+      </p>
+    </div>
+  `;
+
+  try {
+    await dispatchEmailThroughConfiguredChannel({
+      cleanRecipient,
       subject,
       text,
       html,
+      tag: 'order-completed',
     });
+  } catch (err) {
+    console.error('[EMAIL NOTIFY] Order Completed email error:', err);
   }
-
-  if (httpsCfg.resendApiKey) {
-    return sendViaResendHttps({
-      apiKey: httpsCfg.resendApiKey,
-      fromEmail: httpsCfg.resendFromEmail,
-      toEmail: cleanRecipient,
-      subject,
-      text,
-      html,
-    });
-  }
-
-  // 2. Fallback to Gmail SMTP over forced IPv4 (ports 587 then 465)
-  if (smtpCreds) {
-    try {
-      return await sendViaGmailSmtp({
-        gmailUser: smtpCreds.user,
-        gmailPass: smtpCreds.pass,
-        cleanRecipient,
-        subject,
-        text,
-        html,
-        purpose,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/timeout|etimedout|econnrefused|ehostunreach/i.test(msg)) {
-        throw new Error(
-          'Gmail SMTP connection timed out on this server (Render Free blocks outbound SMTP ports 465/587). Add GMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY in Render Environment to deliver OTP over HTTPS.'
-        );
-      }
-      throw err;
-    }
-  }
-
-  throw new Error('No working OTP email transport is configured.');
 }

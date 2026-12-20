@@ -6,6 +6,7 @@ export interface JwtPayload {
   userId: string;
   role: UserRole;
   name: string;
+  tokenVersion?: number;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -34,7 +35,9 @@ export async function requireAuth(
   const token = header.slice(7).trim();
   try {
     const decoded = jwt.verify(token, getJwtSecret()) as JwtPayload;
-    const dbUser = await User.findById(decoded.userId).select('role name isBanned').lean();
+    const dbUser = await User.findById(decoded.userId)
+      .select('role name isBanned tokenVersion')
+      .lean();
     if (!dbUser) {
       res.status(401).json({ success: false, message: 'Account no longer exists.' });
       return;
@@ -43,6 +46,13 @@ export async function requireAuth(
       res.status(403).json({
         success: false,
         message: 'Your account has been suspended. Contact AM Boost Service support.',
+      });
+      return;
+    }
+    if ((decoded.tokenVersion ?? 0) !== (dbUser.tokenVersion ?? 0)) {
+      res.status(401).json({
+        success: false,
+        message: 'Session was logged out from all devices. Please log in again.',
       });
       return;
     }

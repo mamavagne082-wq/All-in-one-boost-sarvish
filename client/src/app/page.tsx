@@ -19,8 +19,16 @@ import {
 import { usePreferences } from '@/components/AppPreferencesProvider';
 import { DisclaimerBanner } from '@/components/LegalDisclaimer';
 import { DynamicComboShowcase } from '@/components/DynamicComboShowcase';
+import { BudgetEstimator } from '@/components/BudgetEstimator';
 import { PlatformIcon } from '@/components/PlatformIcon';
-import { AuthUser, DEFAULT_SETTINGS, fetchSettings, getStoredToken, getStoredUser } from '@/lib/api';
+import {
+  AgencySettings,
+  AuthUser,
+  DEFAULT_SETTINGS,
+  fetchSettings,
+  getStoredToken,
+  getStoredUser,
+} from '@/lib/api';
 
 const SERVICES = [
   {
@@ -132,6 +140,7 @@ export default function HomePage() {
   const router = useRouter();
   const { bi } = usePreferences();
   const [loggedUser, setLoggedUser] = useState<AuthUser | null>(null);
+  const [siteSettings, setSiteSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
   const [contactLinks, setContactLinks] = useState(DEFAULT_SETTINGS.contactLinks);
 
   useEffect(() => {
@@ -145,7 +154,10 @@ export default function HomePage() {
     window.addEventListener('storage', sync);
     fetchSettings()
       .then((res) => {
-        if (res.settings?.contactLinks) setContactLinks(res.settings.contactLinks);
+        if (res.settings) {
+          setSiteSettings(res.settings);
+          if (res.settings.contactLinks) setContactLinks(res.settings.contactLinks);
+        }
       })
       .catch(() => {});
     return () => {
@@ -362,7 +374,10 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Dynamic Combo Packages */}
+        {/* Live Budget Estimator & Interactive Combo Packages */}
+        <div className="mt-12">
+          <BudgetEstimator settings={siteSettings} />
+        </div>
         <DynamicComboShowcase />
 
         {/* How It Works */}

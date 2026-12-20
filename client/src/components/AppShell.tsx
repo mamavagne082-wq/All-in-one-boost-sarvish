@@ -26,9 +26,16 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
-import { AuthUser, clearStoredSession, getStoredUser } from '@/lib/api';
+import {
+  AgencySettings,
+  AuthUser,
+  clearStoredSession,
+  fetchSettings,
+  getStoredUser,
+} from '@/lib/api';
 import { usePreferences } from './AppPreferencesProvider';
 import { BrandLogo } from './BrandLogo';
 import { NotificationBell } from './NotificationBell';
@@ -186,9 +193,11 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { lang, setLang, theme, toggleTheme, bi } = usePreferences();
+  const { lang, setLang, theme, toggleTheme, currency, setCurrency, bi } = usePreferences();
 
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [maintenance, setMaintenance] = useState<AgencySettings['maintenanceMode'] | null>(null);
+  const [contactLinks, setContactLinks] = useState<{ telegram?: string; whatsapp?: string }>({});
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -200,13 +209,26 @@ export function AppShell({
 
   useEffect(() => {
     const syncUser = () => setUser(getStoredUser());
-    const timer = window.setTimeout(syncUser, 0);
+    const syncSiteConfig = () => {
+      fetchSettings()
+        .then((res) => {
+          setMaintenance(res.settings?.maintenanceMode ?? null);
+          setContactLinks(res.settings?.contactLinks ?? {});
+        })
+        .catch(() => {});
+    };
+    const timer = window.setTimeout(() => {
+      syncUser();
+      syncSiteConfig();
+    }, 0);
     window.addEventListener('am-auth-change', syncUser);
     window.addEventListener('storage', syncUser);
+    window.addEventListener('am-settings-updated', syncSiteConfig);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('am-auth-change', syncUser);
       window.removeEventListener('storage', syncUser);
+      window.removeEventListener('am-settings-updated', syncSiteConfig);
     };
   }, []);
 
@@ -312,7 +334,7 @@ export function AppShell({
                 );
               })}
 
-            {/* Language Switcher & Theme Toggle */}
+            {/* Language, Currency & Theme Controls */}
             <div className="ml-1.5 flex items-center gap-1.5 border-l border-slate-800 pl-2.5">
               <div
                 role="group"
@@ -336,6 +358,35 @@ export function AppShell({
                   }`}
                 >
                   বাংলা
+                </button>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Currency switcher"
+                className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setCurrency('BDT')}
+                  className={`rounded-md px-2 py-1 font-bold transition ${
+                    currency === 'BDT'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  ৳ BDT
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrency('USD')}
+                  className={`rounded-md px-2 py-1 font-bold transition ${
+                    currency === 'USD'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  $ USD
                 </button>
               </div>
 
@@ -511,6 +562,15 @@ export function AppShell({
           <div className="flex items-center gap-1.5 md:hidden">
             <button
               type="button"
+              onClick={() => setCurrency(currency === 'BDT' ? 'USD' : 'BDT')}
+              aria-label="Toggle currency"
+              className="inline-flex h-8 items-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-400"
+            >
+              {currency === 'BDT' ? '৳ BDT' : '$ USD'}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setLang(lang === 'en' ? 'bn' : 'en')}
               aria-label="Toggle language"
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 text-[11px] font-bold text-slate-100 hover:border-blue-500"
@@ -643,7 +703,70 @@ export function AppShell({
         )}
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <main className="flex-1">{children}</main>
+          <main className="flex-1">
+            {maintenance?.enabled &&
+            user?.role !== 'admin' &&
+            pathname !== '/admin' &&
+            pathname !== '/login' ? (
+              <div className="mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center px-4 py-16 text-center">
+                <div className="w-full rounded-3xl border border-amber-500/40 bg-slate-900/90 p-8 shadow-2xl">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-300">
+                    <Wrench className="h-7 w-7" />
+                  </div>
+                  <h1 className="mt-4 text-2xl font-extrabold text-white">
+                    {bi(
+                      'Scheduled Maintenance Underway',
+                      'আমরা আপডেটের কাজ করছি'
+                    )}
+                  </h1>
+                  <p className="mt-3 text-sm leading-relaxed text-slate-300">
+                    {bi(
+                      maintenance.messageEn ||
+                        'We are currently upgrading AM Boost Service. Please check back shortly.',
+                      maintenance.messageBn ||
+                        'আমরা ওয়েবসাইটের আপডেটের কাজ করছি, কিছুক্ষণ পর আবার আসুন।'
+                    )}
+                  </p>
+                  {maintenance.estimatedReturn && (
+                    <p className="mt-3 inline-block rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-200">
+                      {bi('Estimated Return:', 'সম্ভাব্য সময়:')}{' '}
+                      {maintenance.estimatedReturn}
+                    </p>
+                  )}
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs">
+                    {contactLinks.whatsapp && (
+                      <a
+                        href={contactLinks.whatsapp}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-xl bg-emerald-600 px-4 py-2 font-bold text-white hover:bg-emerald-500"
+                      >
+                        WhatsApp Support
+                      </a>
+                    )}
+                    {contactLinks.telegram && (
+                      <a
+                        href={contactLinks.telegram}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-2 font-bold text-sky-300 hover:bg-sky-500/20"
+                      >
+                        Telegram Support
+                      </a>
+                    )}
+                    <Link
+                      href="/login"
+                      className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 font-semibold text-slate-300 hover:text-white"
+                    >
+                      {bi('Admin Access', 'অ্যাডমিন লগইন')}
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              children
+            )}
+          </main>
           {footer}
         </div>
       </div>

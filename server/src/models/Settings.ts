@@ -106,6 +106,12 @@ export interface ISettings extends Document {
     whatsappAlertPhone: string;
     whatsappApiKey: string;
   };
+  maintenanceMode: {
+    enabled: boolean;
+    messageEn: string;
+    messageBn: string;
+    estimatedReturn: string;
+  };
   updatedAt: Date;
 }
 
@@ -316,6 +322,20 @@ const SettingsSchema = new Schema<ISettings>(
       adminChatId: { type: String, default: '', trim: true },
       whatsappAlertPhone: { type: String, default: '', trim: true },
       whatsappApiKey: { type: String, default: '', trim: true },
+    },
+    maintenanceMode: {
+      enabled: { type: Boolean, default: false },
+      messageEn: {
+        type: String,
+        default: 'We are currently upgrading AM Boost Service. Please check back shortly.',
+        trim: true,
+      },
+      messageBn: {
+        type: String,
+        default: 'আমরা ওয়েবসাইটের আপডেটের কাজ করছি, কিছুক্ষণ পর আবার আসুন।',
+        trim: true,
+      },
+      estimatedReturn: { type: String, default: '15-30 minutes', trim: true },
     },
     updatedAt: {
       type: Date,
@@ -708,6 +728,12 @@ export const DEFAULT_SETTINGS_DATA = {
       'Freelancers',
       'Real Estate & Property',
     ],
+  },
+  maintenanceMode: {
+    enabled: false,
+    messageEn: 'We are currently upgrading AM Boost Service. Please check back shortly.',
+    messageBn: 'আমরা ওয়েবসাইটের আপডেটের কাজ করছি, কিছুক্ষণ পর আবার আসুন।',
+    estimatedReturn: '15-30 minutes',
   },
   requireUserLoginOtp: true,
   telegramConfig: {

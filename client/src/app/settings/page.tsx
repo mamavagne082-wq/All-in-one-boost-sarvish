@@ -5,14 +5,17 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Clock,
   KeyRound,
   Languages,
+  Laptop,
   Loader2,
   Lock,
   LogOut,
   Mail,
   Moon,
   Phone,
+  ShieldAlert,
   ShieldCheck,
   Sun,
   User as UserIcon,
@@ -26,13 +29,16 @@ import {
   clearStoredSession,
   fetchCurrentUser,
   getStoredToken,
+  logoutAllDevices,
   setStoredSession,
   updateTwoFactorPreference,
+  updateWalletSecurity,
 } from '@/lib/api';
 
 export default function UserSettingsPage() {
   const router = useRouter();
-  const { lang, setLang, theme, toggleTheme, bi } = usePreferences();
+  const { lang, setLang, theme, toggleTheme, currency, setCurrency, formatMoney, bi } =
+    usePreferences();
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [saving2fa, setSaving2fa] = useState(false);
@@ -43,6 +49,13 @@ export default function UserSettingsPage() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
+
+  // Wallet Security: 4-digit PIN + Daily Spending Limit
+  const [pinAuthPassword, setPinAuthPassword] = useState('');
+  const [transactionPinInput, setTransactionPinInput] = useState('');
+  const [dailyLimitInput, setDailyLimitInput] = useState('0');
+  const [savingWalletSec, setSavingWalletSec] = useState(false);
+  const [loggingOutAll, setLoggingOutAll] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,7 +71,10 @@ export default function UserSettingsPage() {
 
     fetchCurrentUser()
       .then((res) => {
-        if (!cancelled) setUser(res.user);
+        if (!cancelled) {
+          setUser(res.user);
+          setDailyLimitInput(String(res.user.dailySpendingLimitBDT ?? 0));
+        }
       })
       .catch(() => {
         if (!cancelled) setUser(null);
@@ -98,6 +114,62 @@ export default function UserSettingsPage() {
   function handleLogout() {
     clearStoredSession();
     router.push('/login');
+  }
+
+  async function handleSaveWalletSecurity(e: React.FormEvent<HTMLFormElement>, removePin = false) {
+    e.preventDefault();
+    setNotice(null);
+    setError(null);
+    if (!pinAuthPassword) {
+      setError(bi('Enter your account password to confirm.', 'নিশ্চিত করতে অ্যাকাউন্টের পাসওয়ার্ড দিন।'));
+      return;
+    }
+    if (!removePin && transactionPinInput.trim() && !/^\d{4}$/.test(transactionPinInput.trim())) {
+      setError(bi('Transaction PIN must be exactly 4 digits.', 'ট্রানজেকশন পিন অবশ্যই ৪ সংখ্যার হতে হবে।'));
+      return;
+    }
+    setSavingWalletSec(true);
+    try {
+      const res = await updateWalletSecurity({
+        currentPassword: pinAuthPassword,
+        ...(removePin
+          ? { removePin: true }
+          : transactionPinInput.trim()
+            ? { transactionPin: transactionPinInput.trim() }
+            : {}),
+        dailySpendingLimitBDT: Math.max(0, Number(dailyLimitInput) || 0),
+      });
+      setUser(res.user);
+      const token = getStoredToken();
+      if (token) setStoredSession(token, res.user);
+      setPinAuthPassword('');
+      setTransactionPinInput('');
+      setNotice(
+        removePin
+          ? bi('Wallet Transaction PIN removed.', 'ওয়ালেট ট্রানজেকশন পিন রিমুভ করা হয়েছে।')
+          : bi(
+              'Wallet PIN & Daily Spending Limit saved successfully!',
+              'ওয়ালেট পিন ও দৈনিক খরচের সীমা সফলভাবে সেভ হয়েছে!'
+            )
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update wallet security.');
+    } finally {
+      setSavingWalletSec(false);
+    }
+  }
+
+  async function handleLogoutAllDevices() {
+    setLoggingOutAll(true);
+    setError(null);
+    try {
+      await logoutAllDevices();
+      clearStoredSession();
+      router.push('/login');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to log out all devices.');
+      setLoggingOutAll(false);
+    }
   }
 
   async function handleChangePassword(e: React.FormEvent<HTMLFormElement>) {
@@ -242,7 +314,7 @@ export default function UserSettingsPage() {
               {bi('Wallet Balance', 'ওয়ালেট ব্যালেন্স')}
             </span>
             <span className="text-2xl font-extrabold text-white">
-              ৳{(user.walletBalanceBDT ?? 0).toLocaleString()}
+              {formatMoney(user.walletBalanceBDT ?? 0)}
             </span>
           </div>
           <Link
@@ -409,7 +481,41 @@ export default function UserSettingsPage() {
           </div>
         </div>
 
-        <div className="border-t border-slate-800 pt-4">
+        <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div className="flex items-center gap-2.5">
+            <Wallet className="h-5 w-5 text-emerald-400" />
+            <div>
+              <p className="text-sm font-semibold text-white">
+                {bi('Display Currency', 'মূল্য প্রদর্শনের মুদ্রা')}
+              </p>
+              <p className="text-xs text-slate-400">
+                {bi('Switch prices between BDT (৳) and USD ($).', 'সব সার্ভিসের দাম টাকা (৳) অথবা ডলার ($)-এ দেখুন।')}
+              </p>
+            </div>
+          </div>
+          <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setCurrency('BDT')}
+              className={`rounded-md px-3 py-1 font-bold ${
+                currency === 'BDT' ? 'bg-emerald-600 text-white' : 'text-slate-300'
+              }`}
+            >
+              ৳ BDT
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrency('USD')}
+              className={`rounded-md px-3 py-1 font-bold ${
+                currency === 'USD' ? 'bg-emerald-600 text-white' : 'text-slate-300'
+              }`}
+            >
+              $ USD
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-800 pt-4">
           <button
             type="button"
             onClick={handleLogout}
@@ -418,7 +524,173 @@ export default function UserSettingsPage() {
             <LogOut className="h-4 w-4" />
             <span>{bi('Sign Out / Log Out', 'সাইন আউট / লগআউট করুন')}</span>
           </button>
+
+          <button
+            type="button"
+            disabled={loggingOutAll}
+            onClick={() => void handleLogoutAllDevices()}
+            className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-5 py-2.5 text-sm font-bold text-amber-300 hover:bg-amber-500/20 disabled:opacity-60"
+          >
+            {loggingOutAll ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ShieldAlert className="h-4 w-4" />
+            )}
+            <span>{bi('Log Out From All Devices', 'সব ডিভাইস থেকে লগআউট করুন')}</span>
+          </button>
         </div>
+      </section>
+
+      {/* Wallet Transaction PIN & Daily Spending Limit */}
+      <section className="space-y-4 rounded-2xl border border-emerald-500/30 bg-slate-900/80 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-white">
+              <ShieldCheck className="h-5 w-5 text-emerald-400" />
+              <span>
+                {bi(
+                  'Wallet Transaction PIN & Daily Spending Limit',
+                  'ওয়ালেট ট্রানজেকশন পিন ও দৈনিক খরচের সীমা'
+                )}
+              </span>
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              {bi(
+                'Protect your wallet balance with a 4-digit checkout PIN and an optional daily BDT spending cap.',
+                'বড় ব্যালেন্সের নিরাপত্তার জন্য ৪ সংখ্যার ওয়ালেট পিন এবং দৈনিক সর্বোচ্চ খরচের সীমা (BDT) সেট করুন।'
+              )}
+            </p>
+          </div>
+          <span
+            className={`rounded-full border px-3 py-1 text-[11px] font-bold ${
+              user.hasTransactionPin
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-slate-700 bg-slate-950 text-slate-400'
+            }`}
+          >
+            {user.hasTransactionPin
+              ? bi('4-Digit PIN Active', '৪-ডিজিট পিন চালু আছে')
+              : bi('No PIN Set', 'পিন সেট করা নেই')}
+          </span>
+        </div>
+
+        <form onSubmit={(e) => void handleSaveWalletSecurity(e, false)} className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label htmlFor="txPinInput" className="mb-1 block text-xs font-medium text-slate-300">
+              {bi('New 4-Digit Wallet PIN (Optional)', 'নতুন ৪-ডিজিট ওয়ালেট পিন')}
+            </label>
+            <input
+              id="txPinInput"
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={transactionPinInput}
+              onChange={(e) => setTransactionPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder={user.hasTransactionPin ? '•••• (leave blank to keep)' : 'e.g. 4829'}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm tracking-widest text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="dailyLimitInput" className="mb-1 block text-xs font-medium text-slate-300">
+              {bi('Daily Wallet Limit BDT (0 = Unlimited)', 'দৈনিক সর্বোচ্চ খরচ টাকা (0 = সীমাহীন)')}
+            </label>
+            <input
+              id="dailyLimitInput"
+              type="number"
+              min={0}
+              value={dailyLimitInput}
+              onChange={(e) => setDailyLimitInput(e.target.value)}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="pinAuthPass" className="mb-1 block text-xs font-medium text-slate-300">
+              {bi('Confirm Account Password *', 'অ্যাকাউন্ট পাসওয়ার্ড দিন *')}
+            </label>
+            <PasswordInput
+              id="pinAuthPass"
+              required
+              autoComplete="current-password"
+              value={pinAuthPassword}
+              onChange={setPinAuthPassword}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
+            <button
+              type="submit"
+              disabled={savingWalletSec}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60"
+            >
+              {savingWalletSec && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>{bi('Save Wallet Security', 'ওয়ালেট সিকিউরিটি সেভ করুন')}</span>
+            </button>
+            {user.hasTransactionPin && (
+              <button
+                type="button"
+                disabled={savingWalletSec}
+                onClick={(e) =>
+                  void handleSaveWalletSecurity(
+                    e as unknown as React.FormEvent<HTMLFormElement>,
+                    true
+                  )
+                }
+                className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-60"
+              >
+                {bi('Disable PIN', 'পিন বন্ধ করুন')}
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      {/* Recent Login History */}
+      <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
+        <div className="flex items-center gap-2">
+          <Laptop className="h-5 w-5 text-blue-400" />
+          <h2 className="text-base font-bold text-white">
+            {bi('Recent Login History & Active Sessions', 'সাম্প্রতিক লগইন হিস্ট্রি ও ডিভাইস')}
+          </h2>
+        </div>
+
+        {!user.loginHistory || user.loginHistory.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            {bi(
+              'No recent sign-in logs recorded yet. Future logins will appear here automatically.',
+              'এখনো কোনো লগইন হিস্ট্রি রেকর্ড হয়নি। পরবর্তী লগইনগুলো এখানে দেখা যাবে।'
+            )}
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/75">
+            {user.loginHistory.map((entry, idx) => (
+              <div
+                key={`${entry.loggedInAt}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-white">{entry.method || 'Login'}</span>
+                    <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300">
+                      IP: {entry.ip || 'Unknown'}
+                    </span>
+                    {idx === 0 && (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                        {bi('Latest', 'সর্বশেষ')}
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-[11px] text-slate-400">{entry.userAgent}</p>
+                </div>
+                <span className="flex items-center gap-1 text-[11px] text-slate-400">
+                  <Clock className="h-3 w-3" />
+                  {new Date(entry.loggedInAt).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

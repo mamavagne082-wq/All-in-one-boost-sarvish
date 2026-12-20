@@ -2,6 +2,13 @@ import mongoose, { Document, Schema } from 'mongoose';
 
 export type UserRole = 'user' | 'reseller' | 'admin';
 
+export interface ILoginHistoryEntry {
+  loggedInAt: Date;
+  ip: string;
+  userAgent: string;
+  method: string;
+}
+
 export interface IUser extends Document {
   name: string;
   email: string;
@@ -14,6 +21,10 @@ export interface IUser extends Document {
   walletBalanceBDT: number;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
+  tokenVersion: number;
+  transactionPinHash: string;
+  dailySpendingLimitBDT: number;
+  loginHistory: ILoginHistoryEntry[];
   createdAt: Date;
 }
 
@@ -78,6 +89,28 @@ const UserSchema = new Schema<IUser>(
       type: Boolean,
       default: true,
     },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+    transactionPinHash: {
+      type: String,
+      default: '',
+    },
+    dailySpendingLimitBDT: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    loginHistory: [
+      {
+        _id: false,
+        loggedInAt: { type: Date, default: Date.now },
+        ip: { type: String, default: '' },
+        userAgent: { type: String, default: '' },
+        method: { type: String, default: 'Password' },
+      },
+    ],
     createdAt: {
       type: Date,
       default: Date.now,

@@ -47,6 +47,8 @@ import {
   hashOtpCode,
   isGmailConfigured,
   maskEmailAddress,
+  sendBalanceAddedEmail,
+  sendOrderCompletedEmail,
   sendOtpViaGmail,
 } from './src/services/gmailOtpMailer';
 import { sendTelegramAdminAlert } from './src/services/telegramBot';
@@ -407,6 +409,15 @@ function formatAuthUser(user: {
   walletBalanceBDT?: number;
   emailVerified?: boolean;
   twoFactorEnabled?: boolean;
+  tokenVersion?: number;
+  transactionPinHash?: string;
+  dailySpendingLimitBDT?: number;
+  loginHistory?: Array<{
+    loggedInAt: Date;
+    ip: string;
+    userAgent: string;
+    method: string;
+  }>;
   createdAt?: Date;
 }) {
   return {
@@ -420,8 +431,52 @@ function formatAuthUser(user: {
     walletBalanceBDT: user.walletBalanceBDT ?? 0,
     emailVerified: user.emailVerified ?? true,
     twoFactorEnabled: user.twoFactorEnabled ?? true,
+    tokenVersion: user.tokenVersion ?? 0,
+    hasTransactionPin: Boolean(user.transactionPinHash),
+    dailySpendingLimitBDT: user.dailySpendingLimitBDT ?? 0,
+    loginHistory: Array.isArray(user.loginHistory) ? user.loginHistory.slice(0, 10) : [],
     createdAt: user.createdAt,
   };
+}
+
+async function recordUserLogin(
+  userId: unknown,
+  req: AuthenticatedRequest,
+  method: string
+): Promise<Array<{ loggedInAt: Date; ip: string; userAgent: string; method: string }>> {
+  const fwd = req.headers['x-forwarded-for'];
+  const rawIp = Array.isArray(fwd)
+    ? fwd[0]
+    : typeof fwd === 'string'
+      ? fwd.split(',')[0]
+      : req.ip || '';
+  const ip = String(rawIp || 'Unknown').trim().slice(0, 64);
+  const ua = String(req.headers['user-agent'] || 'Web Browser').trim().slice(0, 180);
+
+  const entry = {
+    loggedInAt: new Date(),
+    ip,
+    userAgent: ua,
+    method,
+  };
+
+  const updated = await User.findByIdAndUpdate(
+    userId,
+    {
+      $push: {
+        loginHistory: {
+          $each: [entry],
+          $position: 0,
+          $slice: 10,
+        },
+      },
+    },
+    { new: true }
+  )
+    .select('loginHistory')
+    .lean();
+
+  return updated?.loginHistory ?? [entry];
 }
 
 async function issueAndDeliverOtp(params: {
@@ -704,17 +759,19 @@ app.post(
       });
 
       await check.record.deleteOne();
+      const loginHistory = await recordUserLogin(user._id, req, 'Sign Up OTP');
 
       const token = signAuthToken({
         userId: String(user._id),
         role: user.role,
         name: user.name,
+        tokenVersion: user.tokenVersion ?? 0,
       });
 
       res.status(201).json({
         success: true,
         token,
-        user: formatAuthUser(user),
+        user: formatAuthUser({ ...user.toObject(), loginHistory }),
       });
     } catch (err) {
       next(err);
@@ -797,17 +854,19 @@ app.post(
         return;
       }
 
+      const loginHistory = await recordUserLogin(user._id, req, 'Password');
       const token = signAuthToken({
         userId: String(user._id),
         role: user.role,
         name: user.name,
+        tokenVersion: user.tokenVersion ?? 0,
       });
 
       res.json({
         success: true,
         requiresOtp: false,
         token,
-        user: formatAuthUser(user),
+        user: formatAuthUser({ ...user.toObject(), loginHistory }),
       });
     } catch (err) {
       next(err);
@@ -896,17 +955,19 @@ app.post(
       }
 
       await check.record.deleteOne();
+      const loginHistory = await recordUserLogin(user._id, req, '2-Step Gmail OTP');
 
       const token = signAuthToken({
         userId: String(user._id),
         role: user.role,
         name: user.name,
+        tokenVersion: user.tokenVersion ?? 0,
       });
 
       res.json({
         success: true,
         token,
-        user: formatAuthUser(user),
+        user: formatAuthUser({ ...user.toObject(), loginHistory }),
       });
     } catch (err) {
       next(err);
@@ -1155,7 +1216,93 @@ app.get(
         res.status(404).json({ success: false, message: 'User not found.' });
         return;
       }
-      res.json({ success: true, user });
+      res.json({ success: true, user: formatAuthUser(user) });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/logout-all',
+  requireDatabase,
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await User.findByIdAndUpdate(req.user!.userId, {
+        $inc: { tokenVersion: 1 },
+      });
+      res.json({
+        success: true,
+        message: 'All active sessions have been logged out across all devices.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+app.put(
+  '/api/auth/wallet-security',
+  requireDatabase,
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { currentPassword, transactionPin, removePin, dailySpendingLimitBDT } =
+        req.body ?? {};
+
+      const user = await User.findById(req.user!.userId);
+      if (!user) {
+        res.status(404).json({ success: false, message: 'User not found.' });
+        return;
+      }
+
+      if (!currentPassword || typeof currentPassword !== 'string') {
+        res.status(400).json({
+          success: false,
+          message: 'Your account password is required to update Wallet security.',
+        });
+        return;
+      }
+
+      const validPass = await bcrypt.compare(currentPassword, user.password);
+      if (!validPass) {
+        res.status(401).json({ success: false, message: 'Account password is incorrect.' });
+        return;
+      }
+
+      if (removePin === true) {
+        user.transactionPinHash = '';
+      } else if (transactionPin !== undefined && String(transactionPin).trim() !== '') {
+        const cleanPin = String(transactionPin).trim();
+        if (!/^\d{4}$/.test(cleanPin)) {
+          res.status(400).json({
+            success: false,
+            message: 'Transaction PIN must be exactly 4 digits (0-9).',
+          });
+          return;
+        }
+        user.transactionPinHash = await bcrypt.hash(cleanPin, 10);
+      }
+
+      if (dailySpendingLimitBDT !== undefined) {
+        const limitNum = Number(dailySpendingLimitBDT);
+        if (!Number.isFinite(limitNum) || limitNum < 0) {
+          res.status(400).json({
+            success: false,
+            message: 'Daily spending limit must be 0 (Unlimited) or a positive BDT amount.',
+          });
+          return;
+        }
+        user.dailySpendingLimitBDT = Math.round(limitNum);
+      }
+
+      await user.save();
+      res.json({
+        success: true,
+        message: 'Wallet PIN & daily spending limit updated successfully.',
+        user: formatAuthUser(user),
+      });
     } catch (err) {
       next(err);
     }
@@ -1214,6 +1361,7 @@ app.put(
         disclaimerNotice,
         audienceConfig,
         requireUserLoginOtp,
+        maintenanceMode,
       } = req.body ?? {};
 
       const update: Record<string, unknown> = { updatedAt: new Date() };
@@ -1385,6 +1533,25 @@ app.put(
       }
       if (typeof requireUserLoginOtp === 'boolean') {
         update.requireUserLoginOtp = requireUserLoginOtp;
+      }
+      if (maintenanceMode && typeof maintenanceMode === 'object') {
+        update.maintenanceMode = {
+          enabled: Boolean(maintenanceMode.enabled),
+          messageEn:
+            typeof maintenanceMode.messageEn === 'string' && maintenanceMode.messageEn.trim()
+              ? maintenanceMode.messageEn.trim()
+              : prev.maintenanceMode?.messageEn ||
+                DEFAULT_SETTINGS_DATA.maintenanceMode.messageEn,
+          messageBn:
+            typeof maintenanceMode.messageBn === 'string' && maintenanceMode.messageBn.trim()
+              ? maintenanceMode.messageBn.trim()
+              : prev.maintenanceMode?.messageBn ||
+                DEFAULT_SETTINGS_DATA.maintenanceMode.messageBn,
+          estimatedReturn:
+            typeof maintenanceMode.estimatedReturn === 'string'
+              ? maintenanceMode.estimatedReturn.trim()
+              : prev.maintenanceMode?.estimatedReturn || '15-30 minutes',
+        };
       }
 
       const updated = await Settings.findOneAndUpdate(
@@ -1775,9 +1942,24 @@ app.put(
       await tx.save();
 
       if (status === 'Approved') {
-        await User.findByIdAndUpdate(tx.userId, {
-          $inc: { walletBalanceBDT: tx.amountBDT },
-        });
+        const creditedUser = await User.findByIdAndUpdate(
+          tx.userId,
+          { $inc: { walletBalanceBDT: tx.amountBDT } },
+          { new: true }
+        )
+          .select('name email walletBalanceBDT')
+          .lean();
+
+        if (creditedUser?.email) {
+          void sendBalanceAddedEmail({
+            toEmail: creditedUser.email,
+            recipientName: creditedUser.name,
+            amountBDT: tx.amountBDT,
+            newBalanceBDT: creditedUser.walletBalanceBDT ?? tx.amountBDT,
+            txId: tx.txId,
+            paymentMethod: tx.paymentMethod,
+          });
+        }
       }
 
       await Notification.create({
@@ -1832,6 +2014,7 @@ app.post(
         paymentMethod,
         senderNumber,
         trxId,
+        transactionPin,
         promoCode,
         pageAccessGranted,
         disclaimerAccepted,
@@ -2137,9 +2320,57 @@ app.post(
       const resolvedSchedStatus: ScheduleStatus =
         scheduleStatus === 'Paused' ? 'Paused' : 'Active';
 
-      // Atomic wallet debit if paying via Wallet
+      // Atomic wallet debit (enforcing Transaction PIN & Daily Spending Limit) if paying via Wallet
       let walletDebitTxId = '';
       if (isWalletPay) {
+        const ownerSecurity = await User.findById(req.user!.userId)
+          .select('transactionPinHash dailySpendingLimitBDT')
+          .lean();
+
+        if (ownerSecurity?.transactionPinHash) {
+          const cleanPin = String(transactionPin || '').trim();
+          if (!/^\d{4}$/.test(cleanPin)) {
+            res.status(400).json({
+              success: false,
+              message: 'Please enter your 4-digit Wallet Transaction PIN to confirm this order.',
+            });
+            return;
+          }
+          const pinOk = await bcrypt.compare(cleanPin, ownerSecurity.transactionPinHash);
+          if (!pinOk) {
+            res.status(403).json({
+              success: false,
+              message: 'Incorrect 4-digit Wallet Transaction PIN.',
+            });
+            return;
+          }
+        }
+
+        const dailyLimit = ownerSecurity?.dailySpendingLimitBDT ?? 0;
+        if (dailyLimit > 0) {
+          const dayStart = new Date();
+          dayStart.setHours(0, 0, 0, 0);
+          const todayWalletOrders = await Order.find({
+            userId: req.user!.userId,
+            paymentMethod: 'Wallet',
+            status: { $ne: 'Rejected' },
+            createdAt: { $gte: dayStart },
+          })
+            .select('totalBDT')
+            .lean();
+          const spentToday = todayWalletOrders.reduce(
+            (sum, item) => sum + (item.totalBDT || 0),
+            0
+          );
+          if (spentToday + pricing.totalBDT > dailyLimit) {
+            res.status(400).json({
+              success: false,
+              message: `Daily wallet spending limit exceeded (Limit: ৳${dailyLimit.toLocaleString()}, Used today: ৳${spentToday.toLocaleString()}). Increase your limit in Profile Settings if needed.`,
+            });
+            return;
+          }
+        }
+
         const debitedUser = await User.findOneAndUpdate(
           {
             _id: req.user!.userId,
@@ -2662,6 +2893,24 @@ async function handleAdminOrderUpdate(
       .populate('userId', 'name email phone')
       .lean();
 
+    if (prevStatus !== 'Completed' && existing.status === 'Completed' && populated) {
+      const ownerObj =
+        typeof populated.userId === 'object' && populated.userId
+          ? (populated.userId as { name?: string; email?: string })
+          : null;
+      if (ownerObj?.email) {
+        void sendOrderCompletedEmail({
+          toEmail: ownerObj.email,
+          recipientName: ownerObj.name,
+          orderId: existing.orderId,
+          platform: existing.platform,
+          serviceType: existing.serviceType,
+          totalBDT: existing.totalBDT,
+          postUrl: existing.postUrl,
+        });
+      }
+    }
+
     res.json({ success: true, order: populated });
   } catch (err) {
     next(err);
@@ -2735,6 +2984,7 @@ app.post(
         deliverableUrl: publicUrl,
         deliveredAt: new Date(),
       };
+      const prevAnimStatus = existing.status;
       existing.paymentVerified = true;
       existing.status = 'Completed';
       await existing.save();
@@ -2750,6 +3000,24 @@ app.post(
       const populated = await Order.findById(existing._id)
         .populate('userId', 'name email phone')
         .lean();
+
+      if (prevAnimStatus !== 'Completed' && populated) {
+        const ownerObj =
+          typeof populated.userId === 'object' && populated.userId
+            ? (populated.userId as { name?: string; email?: string })
+            : null;
+        if (ownerObj?.email) {
+          void sendOrderCompletedEmail({
+            toEmail: ownerObj.email,
+            recipientName: ownerObj.name,
+            orderId: existing.orderId,
+            platform: existing.platform,
+            serviceType: existing.serviceType,
+            totalBDT: existing.totalBDT,
+            postUrl: existing.postUrl,
+          });
+        }
+      }
 
       res.json({ success: true, order: populated, deliverableUrl: publicUrl });
     } catch (err) {
