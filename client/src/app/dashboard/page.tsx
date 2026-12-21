@@ -48,6 +48,11 @@ import { InvoiceGenerator } from '@/components/InvoiceGenerator';
 import { LiveReachCalculator } from '@/components/LiveReachCalculator';
 import { PlatformIcon } from '@/components/PlatformIcon';
 import {
+  META_TARGETING_CATEGORIES,
+  META_TARGETING_KEYWORDS,
+  TargetingCategoryId,
+} from '@/data/metaTargetingKeywords';
+import {
   AgencySettings,
   AuthUser,
   BoostOrder,
@@ -288,15 +293,6 @@ const FB_SPECIAL_CATEGORIES = [
 const FB_DURATION_PRESETS = [3, 5, 7, 14, 30];
 const FB_PLACEMENTS = ['Facebook', 'Instagram', 'Messenger'];
 
-const NICHE_SUGGESTIONS = [
-  'Online shopping',
-  'Fashion',
-  'Gadgets',
-  'Job seekers',
-  'Business Owners',
-  'Students',
-];
-
 const STATUS_STYLE: Record<OrderStatus, string> = {
   'Pending Verification': 'border-amber-500/40 bg-amber-500/10 text-amber-300',
   'Access Approved': 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
@@ -402,13 +398,15 @@ function DashboardContent() {
   const [ageMax, setAgeMax] = useState('45');
   const [gender, setGender] = useState<TargetGender>('All');
   const [audienceKeywords, setAudienceKeywords] = useState('Online shopping, Fashion, Gadgets');
+  const [keywordSearch, setKeywordSearch] = useState('');
+  const [keywordCategory, setKeywordCategory] = useState<'all' | TargetingCategoryId>('all');
+  const [customInterestInput, setCustomInterestInput] = useState('');
 
   // Budget & Payment state
   const [budgetCurrency, setBudgetCurrency] = useState<'USD' | 'BDT'>('USD');
   const [budgetInput, setBudgetInput] = useState('15');
   const [durationDays, setDurationDays] = useState('5');
   const [startAt, setStartAt] = useState('');
-  const [dailyBudgetInput, setDailyBudgetInput] = useState('3');
   const [scheduleStatus, setScheduleStatus] = useState<ScheduleStatus>('Active');
   const [clientTag, setClientTag] = useState('');
   const [attachedAdCopy, setAttachedAdCopy] = useState('');
@@ -749,6 +747,52 @@ function DashboardContent() {
     selectedCatalogItem,
   ]);
 
+  const syncedDailyBudgetUSD = useMemo(() => {
+    const days = Math.max(
+      1,
+      platform === 'Combo Packages' && selectedCombo
+        ? selectedCombo.durationDays
+        : Number(durationDays) || 1
+    );
+    return Math.max(0.5, Math.round((budgetCalc.budgetUSD / days) * 100) / 100);
+  }, [budgetCalc.budgetUSD, durationDays, platform, selectedCombo]);
+
+  function handleDailyBudgetDirectChange(nextDailyRaw: string) {
+    const parsedDaily = Math.max(0, Number(nextDailyRaw) || 0);
+    const days = Math.max(1, Number(durationDays) || 1);
+    const rate = settings.usdRate || 130;
+    if (platform === 'Facebook Boost' && fbBudgetMode === 'daily') {
+      const converted =
+        budgetCurrency === 'USD' ? parsedDaily : Math.round(parsedDaily * rate);
+      setBudgetInput(String(converted));
+      return;
+    }
+    const nextTotalUSD = Math.round(parsedDaily * days * 100) / 100;
+    const convertedTotal =
+      budgetCurrency === 'USD' ? nextTotalUSD : Math.round(nextTotalUSD * rate);
+    setBudgetInput(String(convertedTotal));
+  }
+
+  const selectedKeywordList = useMemo(
+    () =>
+      audienceKeywords
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    [audienceKeywords]
+  );
+
+  const filteredTargetingKeywords = useMemo(() => {
+    const q = keywordSearch.trim().toLowerCase();
+    return META_TARGETING_KEYWORDS.filter((item) => {
+      if (keywordCategory !== 'all' && item.categoryId !== keywordCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return item.tags?.includes(q) || item.keyword.toLowerCase().includes(q);
+    });
+  }, [keywordSearch, keywordCategory]);
+
   function toggleCountry(country: string) {
     setSelectedCountries((prev) =>
       prev.includes(country) ? prev.filter((c) => c !== country) : [...prev, country]
@@ -765,13 +809,24 @@ function DashboardContent() {
   }
 
   function appendKeyword(keyword: string) {
+    const clean = keyword.trim();
+    if (!clean) return;
     const parts = audienceKeywords
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    if (!parts.includes(keyword)) {
-      setAudienceKeywords([...parts, keyword].join(', '));
+    if (!parts.some((p) => p.toLowerCase() === clean.toLowerCase())) {
+      setAudienceKeywords([...parts, clean].join(', '));
     }
+  }
+
+  function removeKeyword(keyword: string) {
+    const parts = audienceKeywords
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .filter((p) => p.toLowerCase() !== keyword.toLowerCase());
+    setAudienceKeywords(parts.join(', '));
   }
 
   async function handleCopyAgencyLink() {
@@ -1007,10 +1062,7 @@ function DashboardContent() {
                   fbPlacements.length > 0
                     ? fbPlacements
                     : ['Facebook', 'Instagram', 'Messenger'],
-                dailyBudget:
-                  Math.round(
-                    (budgetCalc.budgetUSD / Math.max(1, Number(durationDays) || 1)) * 100
-                  ) / 100,
+                dailyBudget: syncedDailyBudgetUSD,
                 durationDays: Math.max(1, Number(durationDays) || 1),
                 totalBudget: budgetCalc.budgetUSD,
               },
@@ -1033,10 +1085,7 @@ function DashboardContent() {
             ? selectedCombo.durationDays
             : Number(durationDays) || 1,
         ...(startAt ? { startAt } : {}),
-        dailyBudgetUSD:
-          platform === 'Combo Packages' && selectedCombo
-            ? Math.round((selectedCombo.baseUSD / selectedCombo.durationDays) * 100) / 100
-            : Number(dailyBudgetInput) || undefined,
+        dailyBudgetUSD: syncedDailyBudgetUSD,
         scheduleStatus,
         ...(clientTag.trim() ? { clientTag: clientTag.trim() } : {}),
         ...(attachedAdCopy.trim() ? { adCopy: attachedAdCopy.trim() } : {}),
@@ -3044,34 +3093,221 @@ function DashboardContent() {
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              {bi(
-                'Target Audience / Niche Keywords (e.g. Job Applicants, Shoppers)',
-                'টার্গেট অডিয়েন্স / নিশ কিওয়ার্ড (যেমন: চাকরি প্রার্থী, ক্রেতা)'
+          {/* Searchable Meta Ads Manager Audience Targeting Picker */}
+          <div className="space-y-3 rounded-xl border border-blue-500/25 bg-slate-900/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="block text-xs font-bold text-white">
+                  {bi(
+                    'Detailed Targeting (Interests, Demographics & Behaviors)',
+                    'বিস্তারিত অডিয়েন্স টার্গেটিং (ইন্টারেস্ট ও ক্যাটাগরি সার্চ)'
+                  )}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {bi(
+                    `${META_TARGETING_KEYWORDS.length}+ Facebook Ads keywords · Click any keyword to select or type your own and press Enter`,
+                    `${META_TARGETING_KEYWORDS.length}+ ফেসবুক টার্গেটিং কিওয়ার্ড · খুঁজুন, ক্লিক করে যোগ করুন বা নিজে লিখে Enter চাপুন`
+                  )}
+                </span>
+              </div>
+              <span className="rounded-full bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-bold text-blue-300">
+                {selectedKeywordList.length} {bi('Selected', 'সিলেক্টেড')}
+              </span>
+            </div>
+
+            {/* Selected Removable Chips Box */}
+            <div className="min-h-[44px] rounded-xl border border-slate-700 bg-slate-950 p-2.5">
+              {selectedKeywordList.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  {bi(
+                    'No targeting keywords selected yet. Search below or add a custom keyword.',
+                    'এখনো কোনো কিওয়ার্ড সিলেক্ট করা হয়নি। নিচ থেকে খুঁজুন অথবা কাস্টম যোগ করুন।'
+                  )}
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedKeywordList.map((kw) => (
+                    <span
+                      key={kw}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-600/20 px-2.5 py-1 text-xs font-semibold text-blue-100"
+                    >
+                      <span>{kw}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeKeyword(kw)}
+                        aria-label={`Remove ${kw}`}
+                        className="rounded-full p-0.5 text-blue-300 hover:bg-blue-500/30 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
               )}
-            </label>
-            <input
-              type="text"
-              value={audienceKeywords}
-              onChange={(e) => setAudienceKeywords(e.target.value)}
-              placeholder="e.g. Job Seekers, Online Shoppers, University Students"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
-            />
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {(settings.audienceConfig?.niches?.length
-                ? settings.audienceConfig.niches
-                : NICHE_SUGGESTIONS
-              ).map((kw) => (
+            </div>
+
+            {/* Live Search + Custom Enter Add */}
+            <div className="grid gap-2.5 sm:grid-cols-[1.4fr_1fr]">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={keywordSearch}
+                  onChange={(e) => setKeywordSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (keywordSearch.trim() && filteredTargetingKeywords.length === 0) {
+                        appendKeyword(keywordSearch);
+                        setKeywordSearch('');
+                      } else if (filteredTargetingKeywords.length > 0) {
+                        appendKeyword(filteredTargetingKeywords[0].keyword);
+                      }
+                    }
+                  }}
+                  placeholder={bi(
+                    'Search targeting keywords (e.g. job, fashion, gadget, saree)...',
+                    'টার্গেটিং কিওয়ার্ড খুঁজুন (যেমন: job, fashion, gadget, saree)...'
+                  )}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-8 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500"
+                />
+                {keywordSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setKeywordSearch('')}
+                    aria-label="Clear keyword search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={customInterestInput}
+                  onChange={(e) => setCustomInterestInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (customInterestInput.trim()) {
+                        appendKeyword(customInterestInput);
+                        setCustomInterestInput('');
+                      }
+                    }
+                  }}
+                  placeholder={bi(
+                    'Or type custom keyword & press Enter...',
+                    'অথবা কাস্টম কিওয়ার্ড লিখে Enter চাপুন...'
+                  )}
+                  className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500"
+                />
                 <button
-                  key={kw}
                   type="button"
-                  onClick={() => appendKeyword(kw)}
-                  className="rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-400 hover:border-blue-500/60 hover:text-blue-300"
+                  onClick={() => {
+                    if (customInterestInput.trim()) {
+                      appendKeyword(customInterestInput);
+                      setCustomInterestInput('');
+                    }
+                  }}
+                  className="shrink-0 rounded-xl border border-blue-500/40 bg-blue-600/20 px-3 py-2 text-xs font-bold text-blue-200 hover:bg-blue-600/35"
                 >
-                  + {kw}
+                  + {bi('Add', 'যোগ')}
+                </button>
+              </div>
+            </div>
+
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setKeywordCategory('all')}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  keywordCategory === 'all'
+                    ? 'border-blue-500 bg-blue-600 text-white'
+                    : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
+                }`}
+              >
+                All ({META_TARGETING_KEYWORDS.length})
+              </button>
+              {META_TARGETING_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setKeywordCategory(cat.id)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    keywordCategory === cat.id
+                      ? 'border-blue-500 bg-blue-600 text-white'
+                      : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  {cat.shortLabel}
                 </button>
               ))}
+            </div>
+
+            {/* Scrollable Matching Keywords Dropdown / Grid */}
+            <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/90 p-2">
+              {filteredTargetingKeywords.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-3 text-xs text-slate-400">
+                  <span>
+                    {bi(
+                      `No preset matched "${keywordSearch}". Add it as a custom keyword:`,
+                      `"${keywordSearch}" পাওয়া যায়নি। কাস্টম কিওয়ার্ড হিসেবে যোগ করুন:`
+                    )}
+                  </span>
+                  {keywordSearch.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        appendKeyword(keywordSearch);
+                        setKeywordSearch('');
+                      }}
+                      className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-500"
+                    >
+                      + Add &quot;{keywordSearch.trim()}&quot;
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredTargetingKeywords.map((item) => {
+                    const isSelected = selectedKeywordList.some(
+                      (s) => s.toLowerCase() === item.keyword.toLowerCase()
+                    );
+                    const catMeta = META_TARGETING_CATEGORIES.find(
+                      (c) => c.id === item.categoryId
+                    );
+                    return (
+                      <button
+                        key={`${item.categoryId}-${item.keyword}`}
+                        type="button"
+                        onClick={() =>
+                          isSelected ? removeKeyword(item.keyword) : appendKeyword(item.keyword)
+                        }
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
+                          isSelected
+                            ? 'border-blue-500 bg-blue-600/20 text-white'
+                            : 'border-slate-800 bg-slate-900/90 text-slate-200 hover:border-blue-500/50 hover:bg-slate-800/80'
+                        }`}
+                      >
+                        <span className="truncate font-medium">
+                          {isSelected ? '✓ ' : '+ '}
+                          {item.keyword}
+                        </span>
+                        {catMeta && (
+                          <span
+                            className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${catMeta.badgeClass}`}
+                          >
+                            {catMeta.shortLabel}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -3173,13 +3409,7 @@ function DashboardContent() {
                       ? String(selectedCombo.durationDays)
                       : durationDays
                   }
-                  onChange={(e) => {
-                    setDurationDays(e.target.value);
-                    const d = Math.max(1, Number(e.target.value) || 1);
-                    setDailyBudgetInput(
-                      String(Math.round((budgetCalc.budgetUSD / d) * 100) / 100)
-                    );
-                  }}
+                  onChange={(e) => setDurationDays(e.target.value)}
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-bold text-white outline-none focus:border-blue-500 disabled:opacity-70"
                 />
               </div>
@@ -3261,14 +3491,16 @@ function DashboardContent() {
               </div>
               <div>
                 <label className="mb-1 block text-[11px] text-slate-400">
-                  Target Daily Budget (USD)
+                  {platform === 'Facebook Boost' && fbBudgetMode === 'total'
+                    ? bi('Target Daily Budget (Auto-Synced USD)', 'দৈনিক বাজেট (অটো-সিঙ্ক USD)')
+                    : bi('Target Daily Budget (USD)', 'টার্গেট দৈনিক বাজেট (USD)')}
                 </label>
                 <input
                   type="number"
                   min={0.5}
                   step="0.5"
-                  value={dailyBudgetInput}
-                  onChange={(e) => setDailyBudgetInput(e.target.value)}
+                  value={syncedDailyBudgetUSD}
+                  onChange={(e) => handleDailyBudgetDirectChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-blue-500"
                 />
               </div>
@@ -3328,8 +3560,7 @@ function DashboardContent() {
             <div className="flex justify-between text-slate-400">
               <span>Ad Spend (USD Equivalent)</span>
               <span className="font-semibold text-white">
-                ${budgetCalc.budgetUSD.toFixed(2)} (
-                ${(budgetCalc.budgetUSD / Math.max(1, Number(durationDays) || 1)).toFixed(2)}/day)
+                ${budgetCalc.budgetUSD.toFixed(2)} (${syncedDailyBudgetUSD.toFixed(2)}/day)
               </span>
             </div>
             <div className="flex justify-between text-slate-400">
