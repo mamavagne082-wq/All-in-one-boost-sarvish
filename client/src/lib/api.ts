@@ -105,7 +105,28 @@ export interface ServiceCatalogItem {
   priceBDT: number;
   unit: CatalogPricingUnit;
   engagementType?: EngagementType;
+  provider?: 'manual' | 'safollow';
+  providerServiceId?: string;
   active: boolean;
+}
+
+export interface BoostDetails {
+  postUrl: string;
+  goal: string;
+  ctaButton: string;
+  websiteUrl?: string;
+  phoneNumber?: string;
+  specialCategory: string;
+  offerText?: string;
+  locations: string[];
+  ageMin: number;
+  ageMax: number;
+  gender: string;
+  interests: string;
+  placements: string[];
+  dailyBudget: number;
+  durationDays: number;
+  totalBudget: number;
 }
 
 export interface AgencySettings {
@@ -189,6 +210,10 @@ export interface BoostOrder {
   userId: string | { _id: string; name: string; email: string; phone: string };
   metaCampaignId?: string;
   metaAdSetId?: string;
+  provider?: 'manual' | 'safollow';
+  providerOrderId?: string;
+  startCount?: string;
+  remains?: string;
   platform: Platform;
   serviceType: string;
   comboPackageId?: string;
@@ -198,6 +223,7 @@ export interface BoostOrder {
   quantity?: number;
   engagementType?: EngagementType;
   animationSpec?: AnimationSpec;
+  boostDetails?: BoostDetails;
   targeting: {
     country: string[];
     area: string;
@@ -1146,6 +1172,7 @@ export async function createOrder(payload: {
     durationMinutes: number;
     scriptNotes: string;
   };
+  boostDetails?: BoostDetails;
   targeting: {
     country: string[];
     area: string;
@@ -1551,5 +1578,97 @@ export async function toggleResellerRole(
       body: JSON.stringify(payload),
     }
   );
+  return handleJson(res);
+}
+
+// ========================
+// SAFOLLOW SMM PROVIDER API
+// ========================
+export interface SafollowServiceRow {
+  service: number | string;
+  name: string;
+  type?: string;
+  category?: string;
+  rate?: string;
+  min?: string;
+  max?: string;
+  refill?: boolean;
+  cancel?: boolean;
+}
+
+export async function fetchSafollowBalance(): Promise<{
+  success: boolean;
+  balance?: string;
+  currency?: string;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/safollow/balance`, {
+    headers: authHeaders(),
+    cache: 'no-store',
+  });
+  return handleJson(res);
+}
+
+export async function fetchSafollowServices(): Promise<{
+  success: boolean;
+  services: SafollowServiceRow[];
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/safollow/services`, {
+    headers: authHeaders(),
+    cache: 'no-store',
+  });
+  return handleJson(res);
+}
+
+export async function dispatchSafollowOrder(payload: {
+  service: string | number;
+  url: string;
+  quantity: number;
+  comments?: string;
+  localOrderId?: string;
+}): Promise<{
+  success: boolean;
+  order?: number | string;
+  localOrder?: BoostOrder | null;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/safollow/order`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function syncSafollowOrderStatus(
+  providerOrderId: string,
+  localOrderId?: string
+): Promise<{
+  success: boolean;
+  charge?: string;
+  start_count?: string;
+  status?: string;
+  remains?: string;
+  currency?: string;
+  localOrder?: BoostOrder | null;
+}> {
+  const qs = localOrderId ? `?localOrderId=${encodeURIComponent(localOrderId)}` : '';
+  const res = await fetch(
+    `${API_BASE_URL}/api/safollow/status/${encodeURIComponent(providerOrderId)}${qs}`,
+    {
+      headers: authHeaders(),
+      cache: 'no-store',
+    }
+  );
+  return handleJson(res);
+}
+
+export async function requestSafollowRefill(payload: {
+  orderId: string;
+  localOrderId?: string;
+}): Promise<{ success: boolean; refill?: number | string }> {
+  const res = await fetch(`${API_BASE_URL}/api/safollow/refill`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
   return handleJson(res);
 }

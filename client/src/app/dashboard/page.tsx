@@ -192,13 +192,109 @@ const COUNTRY_PRESETS = [
   'India',
 ];
 
+const FB_GOAL_OPTIONS: Array<{
+  id: string;
+  labelEn: string;
+  labelBn: string;
+  descEn: string;
+  descBn: string;
+  objective: CampaignObjective;
+  defaultCta: string;
+}> = [
+  {
+    id: 'Automatic (Let Facebook select)',
+    labelEn: 'Automatic (Let Facebook select)',
+    labelBn: 'অটোমেটিক (ফেসবুক নিজেই সেরা লক্ষ্য ঠিক করবে)',
+    descEn: 'Meta picks the highest-performing result for your post.',
+    descBn: 'ফেসবুক আপনার পোস্ট অনুযায়ী সবচেয়ে ভালো রেজাল্ট বেছে নেবে।',
+    objective: 'Post Engagement',
+    defaultCta: 'No button',
+  },
+  {
+    id: 'Get more messages (Messenger / WhatsApp)',
+    labelEn: 'Get more messages (Messenger / WhatsApp)',
+    labelBn: 'বেশি মেসেজ (Messenger / WhatsApp ইনবক্স)',
+    descEn: 'Show ads to people likely to start a chat with your page.',
+    descBn: 'যারা ইনবক্স বা হোয়াটসঅ্যাপে মেসেজ দিতে আগ্রহী তাদের কাছে বিজ্ঞাপন দেখাবে।',
+    objective: 'Messages (Inbox/WhatsApp)',
+    defaultCta: 'Send message',
+  },
+  {
+    id: 'Get more engagement (Likes, comments, shares)',
+    labelEn: 'Get more engagement (Likes, comments, shares)',
+    labelBn: 'বেশি এনগেজমেন্ট (লাইক, কমেন্ট ও শেয়ার)',
+    descEn: 'Drive reactions, comments, and shares on your boosted post.',
+    descBn: 'আপনার পোস্টে দ্রুত রিয়েকশন, কমেন্ট ও শেয়ার বাড়াতে সাহায্য করে।',
+    objective: 'Post Engagement',
+    defaultCta: 'No button',
+  },
+  {
+    id: 'Get more website visitors',
+    labelEn: 'Get more website visitors',
+    labelBn: 'ওয়েবসাইট ভিজিটর বাড়ান',
+    descEn: 'Send targeted traffic directly to your landing page or shop URL.',
+    descBn: 'গ্রাহকদের সরাসরি আপনার ওয়েবসাইট বা ই-কমার্স লিংকে নিয়ে যাবে।',
+    objective: 'Lead/Job Offer Promotion',
+    defaultCta: 'Learn more',
+  },
+  {
+    id: 'Get more page likes / followers',
+    labelEn: 'Get more page likes / followers',
+    labelBn: 'পেজ লাইক ও ফলোয়ার বাড়ান',
+    descEn: 'Grow a loyal audience of followers for your Facebook Page.',
+    descBn: 'আপনার ফেসবুক পেজের আসল ফলোয়ার ও লাইক বাড়ানোর ক্যাম্পেইন।',
+    objective: 'Follower & Engagement Growth',
+    defaultCta: 'No button',
+  },
+  {
+    id: 'Get more video views',
+    labelEn: 'Get more video views',
+    labelBn: 'ভিডিও / রিলস ভিউ বাড়ান',
+    descEn: 'Optimize delivery for ThruPlay and long-watch video viewers.',
+    descBn: 'ভিডিও বা রিলস সম্পূর্ণ দেখা দর্শকদের কাছে বেশি প্রচার করবে।',
+    objective: 'Video Views',
+    defaultCta: 'No button',
+  },
+  {
+    id: 'Get more calls',
+    labelEn: 'Get more calls',
+    labelBn: 'সরাসরি ফোন কল বাড়ান',
+    descEn: 'Encourage customers to tap Call Now and phone your business.',
+    descBn: 'গ্রাহকদের সরাসরি কল করতে উৎসাহিত করবে (Call Now বাটনসহ)।',
+    objective: 'Lead/Job Offer Promotion',
+    defaultCta: 'Call now',
+  },
+];
+
+const FB_CTA_OPTIONS = [
+  'No button',
+  'Send message',
+  'Send WhatsApp message',
+  'Learn more',
+  'Shop now',
+  'Sign up',
+  'Call now',
+  'Book now',
+];
+
+const FB_SPECIAL_CATEGORIES = [
+  'None',
+  'Credit',
+  'Employment',
+  'Housing',
+  'Social issues/elections/politics',
+];
+
+const FB_DURATION_PRESETS = [3, 5, 7, 14, 30];
+const FB_PLACEMENTS = ['Facebook', 'Instagram', 'Messenger'];
+
 const NICHE_SUGGESTIONS = [
-  'Job Seekers',
-  'Online Shoppers',
-  'Students',
+  'Online shopping',
+  'Fashion',
+  'Gadgets',
+  'Job seekers',
   'Business Owners',
-  'Freelancers',
-  'Real Estate & Property',
+  'Students',
 ];
 
 const STATUS_STYLE: Record<OrderStatus, string> = {
@@ -285,14 +381,27 @@ function DashboardContent() {
     }
   }
 
-  // Targeting state
+  // Targeting & Facebook Boost Replica state
+  const [fbGoal, setFbGoal] = useState<string>('Get more messages (Messenger / WhatsApp)');
+  const [fbCtaButton, setFbCtaButton] = useState<string>('Send message');
+  const [fbWebsiteUrl, setFbWebsiteUrl] = useState<string>('');
+  const [fbPhoneNumber, setFbPhoneNumber] = useState<string>('');
+  const [fbSpecialCategory, setFbSpecialCategory] = useState<string>('None');
+  const [fbOfferText, setFbOfferText] = useState<string>('');
+  const [fbPlacements, setFbPlacements] = useState<string[]>([
+    'Facebook',
+    'Instagram',
+    'Messenger',
+  ]);
+  const [fbBudgetMode, setFbBudgetMode] = useState<'total' | 'daily'>('total');
+
   const [selectedCountries, setSelectedCountries] = useState<string[]>(['Bangladesh']);
   const [customCountry, setCustomCountry] = useState('');
   const [area, setArea] = useState('Dhaka, Chattogram, Sylhet (All Cities)');
   const [ageMin, setAgeMin] = useState('18');
   const [ageMax, setAgeMax] = useState('45');
   const [gender, setGender] = useState<TargetGender>('All');
-  const [audienceKeywords, setAudienceKeywords] = useState('Online Shoppers, Job Seekers');
+  const [audienceKeywords, setAudienceKeywords] = useState('Online shopping, Fashion, Gadgets');
 
   // Budget & Payment state
   const [budgetCurrency, setBudgetCurrency] = useState<'USD' | 'BDT'>('USD');
@@ -601,12 +710,17 @@ function DashboardContent() {
     }
 
     const raw = Number(budgetInput) || 0;
+    const daysNum = Math.max(1, Number(durationDays) || 1);
+    const inputAsUSD =
+      budgetCurrency === 'USD'
+        ? Math.max(0, raw)
+        : Math.max(0, Math.round((raw / usdRate) * 100) / 100);
     const effectiveBudgetUSD =
       platform === 'Combo Packages' && selectedCombo
         ? selectedCombo.baseUSD
-        : budgetCurrency === 'USD'
-          ? Math.max(0, raw)
-          : Math.max(0, Math.round((raw / usdRate) * 100) / 100);
+        : platform === 'Facebook Boost' && fbBudgetMode === 'daily'
+          ? Math.round(inputAsUSD * daysNum * 100) / 100
+          : inputAsUSD;
 
     const calc = calculateDynamicBDT(effectiveBudgetUSD, settings, promoPct, resellerPct);
 
@@ -621,6 +735,8 @@ function DashboardContent() {
   }, [
     budgetInput,
     budgetCurrency,
+    durationDays,
+    fbBudgetMode,
     settings,
     appliedPromo,
     platform,
@@ -861,6 +977,45 @@ function DashboardContent() {
               },
             }
           : {}),
+        ...(platform === 'Facebook Boost'
+          ? {
+              boostDetails: {
+                postUrl: postUrl.trim(),
+                goal: fbGoal,
+                ctaButton: fbCtaButton,
+                websiteUrl: fbWebsiteUrl.trim(),
+                phoneNumber: fbPhoneNumber.trim(),
+                specialCategory: fbSpecialCategory,
+                offerText: (fbOfferText.trim() || attachedAdCopy.trim()).slice(0, 2500),
+                locations:
+                  selectedCountries.length > 0
+                    ? Array.from(
+                        new Set([
+                          ...selectedCountries,
+                          ...area
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        ])
+                      )
+                    : ['Bangladesh'],
+                ageMin: Math.max(13, Math.min(65, Number(ageMin) || 18)),
+                ageMax: Math.max(13, Math.min(65, Number(ageMax) || 45)),
+                gender,
+                interests: audienceKeywords.trim() || 'Online shopping',
+                placements:
+                  fbPlacements.length > 0
+                    ? fbPlacements
+                    : ['Facebook', 'Instagram', 'Messenger'],
+                dailyBudget:
+                  Math.round(
+                    (budgetCalc.budgetUSD / Math.max(1, Number(durationDays) || 1)) * 100
+                  ) / 100,
+                durationDays: Math.max(1, Number(durationDays) || 1),
+                totalBudget: budgetCalc.budgetUSD,
+              },
+            }
+          : {}),
         objective: effectiveObjective,
         postUrl:
           postUrl.trim() || 'https://am-boost-service.local/animation-order',
@@ -905,6 +1060,9 @@ function DashboardContent() {
       );
       setPostUrl('');
       setScriptNotes('');
+      setFbWebsiteUrl('');
+      setFbPhoneNumber('');
+      setFbOfferText('');
       setTrxId('');
       setWalletPinInput('');
       setAppliedPromo(null);
@@ -2527,100 +2685,259 @@ function DashboardContent() {
                 </div>
               )}
 
-              {/* Objective, Sub-service, and URL */}
-              <div className="grid gap-4 lg:grid-cols-3">
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              {platform === 'YouTube Boost'
-                ? bi('YouTube Campaign Goal', 'ইউটিউব ক্যাম্পেইনের লক্ষ্য')
-                : platform === 'TikTok Boost'
-                  ? bi('TikTok Campaign Goal', 'টিকটক ক্যাম্পেইনের লক্ষ্য')
-                  : bi('Campaign Objective (Facebook Style)', 'ক্যাম্পেইনের লক্ষ্য (ফেসবুক স্টাইল)')}
-            </label>
-            <select
-              value={objective}
-              onChange={(e) => setObjective(e.target.value as CampaignObjective)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
-            >
-              {(
-                PLATFORM_OBJECTIVE_OPTIONS[
-                  (platform in PLATFORM_OBJECTIVE_OPTIONS
-                    ? platform
-                    : 'Facebook Boost') as keyof typeof PLATFORM_OBJECTIVE_OPTIONS
-                ] || PLATFORM_OBJECTIVE_OPTIONS['Facebook Boost']
-              ).map((obj) => (
-                <option key={obj.value} value={obj.value}>
-                  {bi(obj.en, obj.bn)}
-                </option>
-              ))}
-            </select>
-          </div>
+              {/* Facebook Boost Post Official Replica Form */}
+              {platform === 'Facebook Boost' ? (
+                <div className="space-y-5">
+                  {/* 1. Post / Page Link */}
+                  <div className="rounded-xl border border-blue-500/35 bg-slate-950/90 p-4 sm:p-5">
+                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-blue-300">
+                      {bi(
+                        '1. Facebook Post / Video / Page Link *',
+                        '১. ফেসবুক পোস্ট / ভিডিও / পেজ লিংক *'
+                      )}
+                    </label>
+                    <div className="relative">
+                      <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-400" />
+                      <input
+                        type="url"
+                        required
+                        value={postUrl}
+                        onChange={(e) => setPostUrl(e.target.value)}
+                        placeholder="https://www.facebook.com/yourpage/posts/..."
+                        className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 pl-9 pr-3 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              {platform === 'YouTube Boost'
-                ? bi('YouTube Boost Format', 'ইউটিউব বুস্ট ধরন')
-                : platform === 'TikTok Boost'
-                  ? bi('TikTok Boost Format', 'টিকটক বুস্ট ধরন')
-                  : bi('Format / Package Note', 'ফরম্যাট / প্যাকেজ নোট')}
-            </label>
-            {platform === 'Facebook Boost' ||
-            platform === 'YouTube Boost' ||
-            platform === 'TikTok Boost' ? (
-              <select
-                value={serviceType}
-                onChange={(e) => setServiceType(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
-              >
-                {PLATFORM_FORMAT_PRESETS[platform].map((fmt) => (
-                  <option key={fmt} value={fmt}>
-                    {fmt}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                value={
-                  platform === 'Combo Packages' && selectedCombo
-                    ? selectedCombo.name
-                    : serviceType
-                }
-                disabled={platform === 'Combo Packages'}
-                onChange={(e) => setServiceType(e.target.value)}
-                placeholder={bi('Package / Format', 'প্যাকেজ / ফরম্যাট')}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500 disabled:opacity-70"
-              />
-            )}
-          </div>
+                  {/* 2. Goal / Objective (Radio Cards) */}
+                  <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/85 p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white">
+                        {bi('2. Goal / Objective (What results would you like?)', '২. বুস্টের গোল / লক্ষ্য বেছে নিন')}
+                      </h3>
+                      <span className="rounded-full bg-blue-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-blue-300">
+                        {bi('Meta Ads Manager Style', 'অফিশিয়াল ফেসবুক বুস্ট অপশন')}
+                      </span>
+                    </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              {platform === 'YouTube Boost'
-                ? bi('YouTube Video / Shorts / Channel URL *', 'ইউটিউব ভিডিও / শর্টস / চ্যানেল লিংক *')
-                : platform === 'TikTok Boost'
-                  ? bi('TikTok Video / Profile URL *', 'টিকটক ভিডিও / প্রোফাইল লিংক *')
-                  : bi('Facebook Post / Video / Page URL *', 'ফেসবুক পোস্ট / ভিডিও / পেজ লিংক *')}
-            </label>
-            <div className="relative">
-              <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <input
-                type="url"
-                required
-                value={postUrl}
-                onChange={(e) => setPostUrl(e.target.value)}
-                placeholder={
-                  platform === 'YouTube Boost'
-                    ? 'https://www.youtube.com/watch?v=...'
-                    : platform === 'TikTok Boost'
-                      ? 'https://www.tiktok.com/@username/video/...'
-                      : 'https://www.facebook.com/...'
-                }
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
-              />
-            </div>
-          </div>
-        </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {FB_GOAL_OPTIONS.map((g) => {
+                        const selected = fbGoal === g.id;
+                        return (
+                          <label
+                            key={g.id}
+                            className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                              selected
+                                ? 'border-blue-500 bg-blue-600/20 text-white shadow-sm'
+                                : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="fbGoal"
+                              checked={selected}
+                              onChange={() => {
+                                setFbGoal(g.id);
+                                setObjective(g.objective);
+                                setFbCtaButton(g.defaultCta);
+                                setServiceType(g.id);
+                              }}
+                              className="mt-1 h-4 w-4 shrink-0 accent-blue-500"
+                            />
+                            <div className="min-w-0">
+                              <span className="block text-xs font-bold leading-snug">
+                                {bi(g.labelEn, g.labelBn)}
+                              </span>
+                              <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">
+                                {bi(g.descEn, g.descBn)}
+                              </span>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    {fbGoal === 'Get more website visitors' && (
+                      <div className="pt-1">
+                        <label className="mb-1 block text-xs font-semibold text-cyan-300">
+                          {bi('Website URL (for Visit Website / Shop Now)', 'ওয়েবসাইট বা ল্যান্ডিং পেজের লিংক (ঐচ্ছিক)')}
+                        </label>
+                        <input
+                          type="url"
+                          value={fbWebsiteUrl}
+                          onChange={(e) => setFbWebsiteUrl(e.target.value)}
+                          placeholder="https://yourwebsite.com/offer"
+                          className="w-full rounded-xl border border-cyan-500/40 bg-slate-900 px-3.5 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400"
+                        />
+                      </div>
+                    )}
+
+                    {fbGoal === 'Get more calls' && (
+                      <div className="pt-1">
+                        <label className="mb-1 block text-xs font-semibold text-emerald-300">
+                          {bi('Business Phone Number (for Call Now button)', 'ব্যবসার ফোন নম্বর (Call Now বাটনের জন্য)')}
+                        </label>
+                        <input
+                          type="tel"
+                          value={fbPhoneNumber}
+                          onChange={(e) => setFbPhoneNumber(e.target.value)}
+                          placeholder="+8801XXXXXXXXX"
+                          className="w-full rounded-xl border border-emerald-500/40 bg-slate-900 px-3.5 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-400"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3, 4 & 5: Action Button (CTA), Special Ad Category & Advantage+ Offer Details */}
+                  <div className="grid gap-4 rounded-xl border border-slate-800 bg-slate-950/85 p-4 sm:grid-cols-2 sm:p-5">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-200">
+                        {bi('3. Action Button (CTA)', '৩. অ্যাকশন বাটন (Button CTA)')}
+                      </label>
+                      <select
+                        value={fbCtaButton}
+                        onChange={(e) => setFbCtaButton(e.target.value)}
+                        className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+                      >
+                        {FB_CTA_OPTIONS.map((cta) => (
+                          <option key={cta} value={cta}>
+                            {cta}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-200">
+                        {bi('4. Special Ad Category', '৪. স্পেশাল অ্যাড ক্যাটাগরি')}
+                      </label>
+                      <select
+                        value={fbSpecialCategory}
+                        onChange={(e) => setFbSpecialCategory(e.target.value)}
+                        className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+                      >
+                        {FB_SPECIAL_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="mb-1.5 block text-xs font-bold text-slate-200">
+                        {bi(
+                          '5. Advantage+ Creative / Offer Details & Ad Notes (Optional)',
+                          '৫. অ্যাডভান্টেজ+ ক্রিয়েটিভ / অফার বিবরণ ও নির্দেশনা (ঐচ্ছিক)'
+                        )}
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={fbOfferText}
+                        onChange={(e) => setFbOfferText(e.target.value)}
+                        placeholder={bi(
+                          'e.g. Discount offer highlight, welcome greeting message, or specific instructions for Admin...',
+                          'যেমন: ২০% ছাড় অফার হাইলাইট করুন, বা অ্যাডমিনের জন্য বিশেষ কোনো নির্দেশনা থাকলে লিখুন...'
+                        )}
+                        className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* Objective, Sub-service, and URL for YouTube / TikTok / Combo */
+                <div className="grid gap-4 lg:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                      {platform === 'YouTube Boost'
+                        ? bi('YouTube Campaign Goal', 'ইউটিউব ক্যাম্পেইনের লক্ষ্য')
+                        : platform === 'TikTok Boost'
+                          ? bi('TikTok Campaign Goal', 'টিকটক ক্যাম্পেইনের লক্ষ্য')
+                          : bi('Campaign Objective', 'ক্যাম্পেইনের লক্ষ্য')}
+                    </label>
+                    <select
+                      value={objective}
+                      onChange={(e) => setObjective(e.target.value as CampaignObjective)}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+                    >
+                      {(
+                        PLATFORM_OBJECTIVE_OPTIONS[
+                          (platform in PLATFORM_OBJECTIVE_OPTIONS
+                            ? platform
+                            : 'Facebook Boost') as keyof typeof PLATFORM_OBJECTIVE_OPTIONS
+                        ] || PLATFORM_OBJECTIVE_OPTIONS['Facebook Boost']
+                      ).map((obj) => (
+                        <option key={obj.value} value={obj.value}>
+                          {bi(obj.en, obj.bn)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                      {platform === 'YouTube Boost'
+                        ? bi('YouTube Boost Format', 'ইউটিউব বুস্ট ধরন')
+                        : platform === 'TikTok Boost'
+                          ? bi('TikTok Boost Format', 'টিকটক বুস্ট ধরন')
+                          : bi('Format / Package Note', 'ফরম্যাট / প্যাকেজ নোট')}
+                    </label>
+                    {platform === 'YouTube Boost' || platform === 'TikTok Boost' ? (
+                      <select
+                        value={serviceType}
+                        onChange={(e) => setServiceType(e.target.value)}
+                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+                      >
+                        {PLATFORM_FORMAT_PRESETS[platform].map((fmt) => (
+                          <option key={fmt} value={fmt}>
+                            {fmt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={
+                          platform === 'Combo Packages' && selectedCombo
+                            ? selectedCombo.name
+                            : serviceType
+                        }
+                        disabled={platform === 'Combo Packages'}
+                        onChange={(e) => setServiceType(e.target.value)}
+                        placeholder={bi('Package / Format', 'প্যাকেজ / ফরম্যাট')}
+                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500 disabled:opacity-70"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                      {platform === 'YouTube Boost'
+                        ? bi('YouTube Video / Shorts / Channel URL *', 'ইউটিউব ভিডিও / শর্টস / চ্যানেল লিংক *')
+                        : platform === 'TikTok Boost'
+                          ? bi('TikTok Video / Profile URL *', 'টিকটক ভিডিও / প্রোফাইল লিংক *')
+                          : bi('Target Post / Page URL *', 'পোস্ট / পেজ লিংক *')}
+                    </label>
+                    <div className="relative">
+                      <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                      <input
+                        type="url"
+                        required
+                        value={postUrl}
+                        onChange={(e) => setPostUrl(e.target.value)}
+                        placeholder={
+                          platform === 'YouTube Boost'
+                            ? 'https://www.youtube.com/watch?v=...'
+                            : platform === 'TikTok Boost'
+                              ? 'https://www.tiktok.com/@username/video/...'
+                              : 'https://www.facebook.com/...'
+                        }
+                        className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
         {/* Detailed Audience Targeting */}
         <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-4 sm:p-5">
@@ -2762,31 +3079,59 @@ function DashboardContent() {
         {/* Dynamic Budget & Duration Calculator */}
         <div className="grid gap-4 rounded-xl border border-slate-800 bg-slate-950/80 p-4 sm:grid-cols-2 sm:p-5">
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-sm font-bold text-white">
                 <Calculator className="h-4 w-4 text-blue-400" />
-                {bi('Dynamic Exchange Rate & Budget', 'ডায়নামিক ডলার রেট ও বাজেট')}
+                {bi('7. Budget, Duration & Placements', '৭. বাজেট, সময়সীমা ও প্লেসমেন্ট')}
               </span>
               {platform !== 'Combo Packages' && (
-                <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setBudgetCurrency('USD')}
-                    className={`rounded-md px-2.5 py-1 font-semibold ${
-                      budgetCurrency === 'USD' ? 'bg-blue-600 text-white' : 'text-slate-400'
-                    }`}
-                  >
-                    USD ($)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBudgetCurrency('BDT')}
-                    className={`rounded-md px-2.5 py-1 font-semibold ${
-                      budgetCurrency === 'BDT' ? 'bg-blue-600 text-white' : 'text-slate-400'
-                    }`}
-                  >
-                    BDT (৳)
-                  </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {platform === 'Facebook Boost' && (
+                    <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setFbBudgetMode('total')}
+                        className={`rounded-md px-2 py-1 font-semibold ${
+                          fbBudgetMode === 'total'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {bi('Total Budget', 'মোট বাজেট')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFbBudgetMode('daily')}
+                        className={`rounded-md px-2 py-1 font-semibold ${
+                          fbBudgetMode === 'daily'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {bi('Daily Budget', 'দৈনিক বাজেট')}
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setBudgetCurrency('USD')}
+                      className={`rounded-md px-2.5 py-1 font-semibold ${
+                        budgetCurrency === 'USD' ? 'bg-blue-600 text-white' : 'text-slate-400'
+                      }`}
+                    >
+                      USD ($)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBudgetCurrency('BDT')}
+                      className={`rounded-md px-2.5 py-1 font-semibold ${
+                        budgetCurrency === 'BDT' ? 'bg-blue-600 text-white' : 'text-slate-400'
+                      }`}
+                    >
+                      BDT (৳)
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2796,7 +3141,9 @@ function DashboardContent() {
                 <label className="mb-1 block text-xs text-slate-400">
                   {platform === 'Combo Packages'
                     ? 'Combo Base (USD)'
-                    : `Budget (${budgetCurrency})`}
+                    : platform === 'Facebook Boost' && fbBudgetMode === 'daily'
+                      ? `Daily Budget (${budgetCurrency})`
+                      : `Total Budget (${budgetCurrency})`}
                 </label>
                 <input
                   type="number"
@@ -2837,6 +3184,67 @@ function DashboardContent() {
                 />
               </div>
             </div>
+
+            {platform === 'Facebook Boost' && (
+              <>
+                {/* Quick Duration Pills */}
+                <div>
+                  <span className="mb-1.5 block text-[11px] font-medium text-slate-400">
+                    {bi('Quick Duration Presets', 'দ্রুত দিন সিলেক্ট করুন')}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FB_DURATION_PRESETS.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setDurationDays(String(d))}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                          Number(durationDays) === d
+                            ? 'border-blue-500 bg-blue-600 text-white'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        {d} {bi('days', 'দিন')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Placements Checkboxes */}
+                <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-3">
+                  <span className="mb-2 block text-xs font-bold text-slate-200">
+                    {bi('8. Ad Placements (Where your ad will appear)', '৮. প্লেসমেন্ট (কোথায় অ্যাড দেখাবে)')}
+                  </span>
+                  <div className="flex flex-wrap gap-3">
+                    {FB_PLACEMENTS.map((pl) => {
+                      const checked = fbPlacements.includes(pl);
+                      return (
+                        <label
+                          key={pl}
+                          className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setFbPlacements((prev) => {
+                                if (e.target.checked) {
+                                  return Array.from(new Set([...prev, pl]));
+                                }
+                                const next = prev.filter((item) => item !== pl);
+                                return next.length > 0 ? next : [pl];
+                              });
+                            }}
+                            className="h-3.5 w-3.5 accent-blue-500"
+                          />
+                          <span>{pl}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* Scheduling & Daily Budget + Reseller Client Tag */}
             <div className="grid gap-3 border-t border-slate-800 pt-3 sm:grid-cols-3">
@@ -2908,9 +3316,21 @@ function DashboardContent() {
           </div>
 
           <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/90 p-4 text-xs">
+            <div className="mb-2 flex items-center justify-between rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2">
+              <span className="font-semibold text-blue-200">
+                {bi('Estimated Total Reach', 'আনুমানিক মোট রিচ')}
+              </span>
+              <span className="font-bold text-white">
+                {Math.round(budgetCalc.budgetUSD * 1700).toLocaleString()} –{' '}
+                {Math.round(budgetCalc.budgetUSD * 3800).toLocaleString()}
+              </span>
+            </div>
             <div className="flex justify-between text-slate-400">
               <span>Ad Spend (USD Equivalent)</span>
-              <span className="font-semibold text-white">${budgetCalc.budgetUSD.toFixed(2)}</span>
+              <span className="font-semibold text-white">
+                ${budgetCalc.budgetUSD.toFixed(2)} (
+                ${(budgetCalc.budgetUSD / Math.max(1, Number(durationDays) || 1)).toFixed(2)}/day)
+              </span>
             </div>
             <div className="flex justify-between text-slate-400">
               <span>Base Cost (৳{budgetCalc.usdRate}/USD)</span>

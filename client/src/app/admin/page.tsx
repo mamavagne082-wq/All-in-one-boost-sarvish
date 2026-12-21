@@ -64,6 +64,7 @@ import {
   OtpChallengeResponse,
   Platform,
   PromoCodeItem,
+  SafollowServiceRow,
   ServiceCatalogItem,
   WalletTransactionItem,
   adminSyncOrderMeta,
@@ -72,6 +73,7 @@ import {
   createAdminPromo,
   createAdminUser,
   deleteAdminPromo,
+  dispatchSafollowOrder,
   fetchAdminAlertsConfig,
   fetchAdminDeposits,
   fetchAdminPromos,
@@ -79,16 +81,20 @@ import {
   fetchAdminUsers,
   fetchAllOrders,
   fetchCurrentUser,
+  fetchSafollowBalance,
+  fetchSafollowServices,
   fetchSettings,
   fetchUserMessages,
   getAnimationDownloadUrl,
   getStoredToken,
   loginUser,
   manageAdminUser,
+  requestSafollowRefill,
   resendLoginOtp,
   reviewWalletDeposit,
   sendSupportMessage,
   setStoredSession,
+  syncSafollowOrderStatus,
   testAdminAlerts,
   toggleBanUser,
   toggleResellerRole,
@@ -249,6 +255,23 @@ function AdminControlContent() {
   const [newSvcPrice, setNewSvcPrice] = useState('150');
   const [newSvcUnit, setNewSvcUnit] = useState<CatalogPricingUnit>('per_1k');
   const [newSvcEngType, setNewSvcEngType] = useState<EngagementType>('Followers');
+  const [newSvcProvider, setNewSvcProvider] = useState<'manual' | 'safollow'>('manual');
+  const [newSvcProviderId, setNewSvcProviderId] = useState('');
+
+  // SAFollow API Integration states
+  const [safollowBalance, setSafollowBalance] = useState<{
+    balance?: string;
+    currency?: string;
+  } | null>(null);
+  const [safollowBalanceLoading, setSafollowBalanceLoading] = useState(false);
+  const [safollowServices, setSafollowServices] = useState<SafollowServiceRow[]>([]);
+  const [safollowServicesLoading, setSafollowServicesLoading] = useState(false);
+  const [safollowModalOpen, setSafollowModalOpen] = useState(false);
+  const [safollowSearch, setSafollowSearch] = useState('');
+  const [safollowDrafts, setSafollowDrafts] = useState<
+    Record<string, { serviceId: string; quantity: string }>
+  >({});
+  const [safollowActionOrderId, setSafollowActionOrderId] = useState<string | null>(null);
 
   // Inbox state
   const [selectedUserId, setSelectedUserId] = useState<string>('');
@@ -407,6 +430,35 @@ function AdminControlContent() {
 
   function formatFullOrderCopyText(order: BoostOrder): string {
     const owner = typeof order.userId === 'object' && order.userId ? order.userId : null;
+    const bd = order.boostDetails;
+    if (bd) {
+      const fbLines = [
+        `=== AM Boost Service — Facebook Boost Setup (${order.orderId}) ===`,
+        `Order ID: ${order.orderId}`,
+        `Status: ${order.status}`,
+        `Client: ${owner?.name || 'User'} (${owner?.phone || 'N/A'})`,
+        `Post / Page Link: ${bd.postUrl || order.postUrl}`,
+        `Goal / Objective: ${bd.goal || order.objective}`,
+        `Action Button (CTA): ${bd.ctaButton || 'No button'}`,
+      ];
+      if (bd.websiteUrl) fbLines.push(`Website URL: ${bd.websiteUrl}`);
+      if (bd.phoneNumber) fbLines.push(`Call Phone Number: ${bd.phoneNumber}`);
+      fbLines.push(
+        `Special Ad Category: ${bd.specialCategory || 'None'}`,
+        `Offer / Advantage+ Notes: ${bd.offerText || 'None'}`,
+        `Target Locations: ${(bd.locations?.length ? bd.locations : order.targeting.country).join(', ')}`,
+        `Age Range: ${bd.ageMin ?? order.targeting.ageMin} - ${bd.ageMax ?? order.targeting.ageMax}`,
+        `Gender: ${bd.gender || order.targeting.gender}`,
+        `Detailed Interests: ${bd.interests || order.targeting.audienceKeywords}`,
+        `Placements: ${(bd.placements?.length ? bd.placements : ['Facebook', 'Instagram', 'Messenger']).join(', ')}`,
+        `Daily Budget: $${bd.dailyBudget} USD | Duration: ${bd.durationDays} day(s) | Total Budget: $${bd.totalBudget} USD (৳${order.totalBDT.toLocaleString()})`,
+        `Payment: ${order.paymentMethod} · ${order.senderNumber} · TrxID: ${order.trxId} (${order.paymentVerified ? 'Verified' : 'Pending'})`,
+        `Page Access Granted: ${order.pageAccessGranted ? 'Yes' : 'No'}`
+      );
+      if (order.adCopy) fbLines.push(`Ad Copy: ${order.adCopy}`);
+      return fbLines.join('\n');
+    }
+
     const lines = [
       `=== AM Boost Service — Order Details ===`,
       `Order ID: ${order.orderId}`,
@@ -1125,6 +1177,100 @@ function AdminControlContent() {
     URL.revokeObjectURL(url);
   }
 
+  async function handleCheckSafollowBalance() {
+    setSafollowBalanceLoading(true);
+    setError(null);
+    try {
+      const res = await fetchSafollowBalance();
+      setSafollowBalance({ balance: res.balance, currency: res.currency || 'USD' });
+      setNotice(`SAFollow Balance: ${res.balance ?? '0'} ${res.currency || 'USD'}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to check SAFollow balance.');
+    } finally {
+      setSafollowBalanceLoading(false);
+    }
+  }
+
+  async function handleLoadSafollowServices() {
+    setSafollowServicesLoading(true);
+    setError(null);
+    try {
+      const res = await fetchSafollowServices();
+      setSafollowServices(res.services || []);
+      setSafollowModalOpen(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch SAFollow service list.');
+    } finally {
+      setSafollowServicesLoading(false);
+    }
+  }
+
+  async function handleDispatchSafollow(order: BoostOrder, serviceId: string, qty: number) {
+    if (!serviceId.trim()) {
+      setError('Enter the SAFollow Service ID before dispatching.');
+      return;
+    }
+    setSafollowActionOrderId(order.orderId);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await dispatchSafollowOrder({
+        service: serviceId.trim(),
+        url: order.postUrl,
+        quantity: Math.max(10, qty || order.quantity || 1000),
+        localOrderId: order.orderId,
+      });
+      if (res.localOrder) {
+        setOrders((prev) => prev.map((o) => (o.orderId === order.orderId ? res.localOrder! : o)));
+      }
+      setNotice(
+        `Order ${order.orderId} dispatched to SAFollow! Provider Order ID: #${res.order}`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'SAFollow order dispatch failed.');
+    } finally {
+      setSafollowActionOrderId(null);
+    }
+  }
+
+  async function handleSyncSafollow(order: BoostOrder) {
+    if (!order.providerOrderId) return;
+    setSafollowActionOrderId(order.orderId);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await syncSafollowOrderStatus(order.providerOrderId, order.orderId);
+      if (res.localOrder) {
+        setOrders((prev) => prev.map((o) => (o.orderId === order.orderId ? res.localOrder! : o)));
+      }
+      setNotice(
+        `SAFollow #${order.providerOrderId} synced: ${res.status || 'Updated'} (Start: ${res.start_count ?? '0'}, Remains: ${res.remains ?? '0'})`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to sync SAFollow order.');
+    } finally {
+      setSafollowActionOrderId(null);
+    }
+  }
+
+  async function handleRefillSafollow(order: BoostOrder) {
+    if (!order.providerOrderId) return;
+    setSafollowActionOrderId(order.orderId);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await requestSafollowRefill({
+        orderId: order.providerOrderId,
+        localOrderId: order.orderId,
+      });
+      setNotice(`SAFollow refill requested (#${res.refill || order.providerOrderId}).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Refill request failed.');
+    } finally {
+      setSafollowActionOrderId(null);
+    }
+  }
+
   async function handleSaveBlacklist(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const keywords = blacklistKeywordsInput
@@ -1710,7 +1856,16 @@ function AdminControlContent() {
                           {order.paymentVerified ? 'Paid / Verified' : 'Unverified'})
                         </p>
                         <p className="text-xs text-slate-400">
-                          {order.platform === 'FB Followers' && order.quantity ? (
+                          {order.boostDetails ? (
+                            <span className="text-blue-200">
+                              Goal: <strong>{order.boostDetails.goal}</strong> · CTA:{' '}
+                              <strong>{order.boostDetails.ctaButton}</strong> · Category:{' '}
+                              {order.boostDetails.specialCategory} · Placements:{' '}
+                              {order.boostDetails.placements.join(', ')} · Audience:{' '}
+                              {order.boostDetails.locations.join(', ')} ({order.boostDetails.ageMin}-
+                              {order.boostDetails.ageMax}, {order.boostDetails.gender})
+                            </span>
+                          ) : order.platform === 'FB Followers' && order.quantity ? (
                             <>
                               Package Qty:{' '}
                               <strong className="text-cyan-300">
@@ -1737,6 +1892,12 @@ function AdminControlContent() {
                             </>
                           )}
                         </p>
+                        {order.providerOrderId && (
+                          <p className="font-mono text-[11px] text-cyan-300">
+                            SAFollow ID: #{order.providerOrderId} · Start: {order.startCount || '0'}{' '}
+                            · Remains: {order.remains || '0'}
+                          </p>
+                        )}
                         <a
                           href={order.postUrl}
                           target="_blank"
@@ -1988,6 +2149,99 @@ function AdminControlContent() {
                         </button>
                       )}
                     </div>
+
+                    {/* SAFollow Automated SMM Provider Bar */}
+                    {(order.quantity ||
+                      order.provider === 'safollow' ||
+                      order.providerOrderId ||
+                      order.platform === 'FB Followers' ||
+                      order.platform === 'YouTube Boost' ||
+                      order.platform === 'TikTok Boost') && (() => {
+                      const catalogMatch = (settings.serviceCatalog || []).find(
+                        (s) => s.id === order.catalogItemId
+                      );
+                      const sfDraft = safollowDrafts[order.orderId] ?? {
+                        serviceId: catalogMatch?.providerServiceId || '',
+                        quantity: String(order.quantity || 1000),
+                      };
+                      const busy = safollowActionOrderId === order.orderId;
+                      return (
+                        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-950/20 px-3 py-2 text-xs">
+                          <span className="font-bold text-indigo-300">SAFollow API:</span>
+                          {order.providerOrderId ? (
+                            <>
+                              <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-cyan-300">
+                                ID #{order.providerOrderId}
+                              </span>
+                              <span className="text-slate-300">
+                                Start: <strong>{order.startCount || '0'}</strong> · Remains:{' '}
+                                <strong>{order.remains || '0'}</strong>
+                              </span>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleSyncSafollow(order)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
+                              >
+                                <RefreshCw className={`h-3 w-3 ${busy ? 'animate-spin' : ''}`} />
+                                <span>Sync Status</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleRefillSafollow(order)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+                              >
+                                <span>Refill</span>
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <input
+                                type="text"
+                                value={sfDraft.serviceId}
+                                onChange={(e) =>
+                                  setSafollowDrafts((prev) => ({
+                                    ...prev,
+                                    [order.orderId]: { ...sfDraft, serviceId: e.target.value },
+                                  }))
+                                }
+                                placeholder="SAFollow Service ID"
+                                className="w-36 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-white"
+                              />
+                              <input
+                                type="number"
+                                min={10}
+                                value={sfDraft.quantity}
+                                onChange={(e) =>
+                                  setSafollowDrafts((prev) => ({
+                                    ...prev,
+                                    [order.orderId]: { ...sfDraft, quantity: e.target.value },
+                                  }))
+                                }
+                                placeholder="Qty"
+                                className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleDispatchSafollow(
+                                    order,
+                                    sfDraft.serviceId,
+                                    Number(sfDraft.quantity) || 1000
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
+                              >
+                                <Send className="h-3 w-3" />
+                                <span>{busy ? 'Sending...' : 'Send to SAFollow'}</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })
@@ -2027,27 +2281,55 @@ function AdminControlContent() {
                   )}
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={savingSettings}
-                onClick={() =>
-                  void persistGlobalSettings(
-                    { ...settings, serviceCatalog: currentCatalog },
-                    bi(
-                      'All Services & Pricing Catalog saved live to user dashboard!',
-                      'সকল সার্ভিস ও নতুন দাম সফলভাবে সেভ হয়েছে!'
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safollowBalanceLoading}
+                  onClick={() => void handleCheckSafollowBalance()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-3.5 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-60"
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  <span>
+                    {safollowBalance
+                      ? `SAFollow: ${safollowBalance.balance} ${safollowBalance.currency || 'USD'}`
+                      : safollowBalanceLoading
+                        ? 'Checking...'
+                        : 'SAFollow Balance'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={safollowServicesLoading}
+                  onClick={() => void handleLoadSafollowServices()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-60"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>
+                    {safollowServicesLoading ? 'Loading...' : 'Browse SAFollow Services'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() =>
+                    void persistGlobalSettings(
+                      { ...settings, serviceCatalog: currentCatalog },
+                      bi(
+                        'All Services & Pricing Catalog saved live to user dashboard!',
+                        'সকল সার্ভিস ও নতুন দাম সফলভাবে সেভ হয়েছে!'
+                      )
                     )
-                  )
-                }
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60"
-              >
-                {savingSettings ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4" />
-                )}
-                <span>{bi('Save All Services & Prices', 'সব সার্ভিস ও দাম সেভ করুন')}</span>
-              </button>
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60"
+                >
+                  {savingSettings ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  <span>{bi('Save All Services & Prices', 'সব সার্ভিস ও দাম সেভ করুন')}</span>
+                </button>
+              </div>
             </div>
 
             {/* Platform Category Tabs */}
@@ -2249,6 +2531,45 @@ function AdminControlContent() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
+                      <div className="flex w-full gap-1.5 pt-1">
+                        <select
+                          aria-label={`Provider for ${item.title}`}
+                          value={item.provider || 'manual'}
+                          onChange={(e) =>
+                            updateCatalogList(
+                              currentCatalog.map((c) =>
+                                c.id === item.id
+                                  ? {
+                                      ...c,
+                                      provider: e.target.value as 'manual' | 'safollow',
+                                    }
+                                  : c
+                              )
+                            )
+                          }
+                          className="rounded-lg border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] font-semibold text-indigo-200"
+                        >
+                          <option value="manual">Manual</option>
+                          <option value="safollow">SAFollow</option>
+                        </select>
+                        {item.provider === 'safollow' && (
+                          <input
+                            type="text"
+                            value={item.providerServiceId || ''}
+                            onChange={(e) =>
+                              updateCatalogList(
+                                currentCatalog.map((c) =>
+                                  c.id === item.id
+                                    ? { ...c, providerServiceId: e.target.value }
+                                    : c
+                                )
+                              )
+                            }
+                            placeholder="SF ID"
+                            className="w-16 rounded-lg border border-indigo-500/40 bg-slate-900 px-2 py-1 font-mono text-[10px] text-white"
+                          />
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))
@@ -2343,12 +2664,15 @@ function AdminControlContent() {
                         ...(catalogPlatformTab === 'FB Followers'
                           ? { engagementType: newSvcEngType }
                           : {}),
+                        provider: newSvcProvider,
+                        providerServiceId: newSvcProviderId.trim(),
                         active: true,
                       };
                       const nextList = [...currentCatalog, newItem];
                       updateCatalogList(nextList);
                       setNewSvcTitle('');
                       setNewSvcDesc('');
+                      setNewSvcProviderId('');
                       void persistGlobalSettings(
                         { ...settings, serviceCatalog: nextList },
                         `Added "${newItem.title}" to ${catalogPlatformTab}!`
@@ -2360,6 +2684,27 @@ function AdminControlContent() {
                     <span>{bi('Add & Save', 'যোগ করুন')}</span>
                   </button>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[11px] font-semibold text-indigo-300">Provider:</span>
+                <select
+                  value={newSvcProvider}
+                  onChange={(e) => setNewSvcProvider(e.target.value as 'manual' | 'safollow')}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+                >
+                  <option value="manual">Manual Agency</option>
+                  <option value="safollow">SAFollow API</option>
+                </select>
+                {newSvcProvider === 'safollow' && (
+                  <input
+                    type="text"
+                    value={newSvcProviderId}
+                    onChange={(e) => setNewSvcProviderId(e.target.value)}
+                    placeholder="SAFollow Service ID (e.g. 1245)"
+                    className="w-48 rounded-lg border border-indigo-500/40 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white"
+                  />
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -3987,8 +4332,8 @@ function AdminControlContent() {
                   )}
                   <span>
                     {copiedOrderDetails
-                      ? bi('Copied Full Details!', 'সব ডিটেইলস কপি হয়েছে!')
-                      : bi('Copy Full Details', 'সব একসাথে কপি করুন')}
+                      ? bi('Copied All Boost Details!', 'সব ডিটেইলস কপি হয়েছে!')
+                      : bi('Copy All Boost Details', 'সব একসাথে কপি করুন')}
                   </span>
                 </button>
                 <button
@@ -4060,6 +4405,60 @@ function AdminControlContent() {
                         value: ord.adCopy,
                       })}
                   </div>
+
+                  {/* 1B. Facebook Boost Replica Full Summary Card */}
+                  {ord.boostDetails && (
+                    <div className="space-y-2.5 rounded-2xl border border-blue-500/35 bg-blue-950/20 p-4">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-blue-300">
+                        {bi(
+                          'Facebook Boost Setup Summary (Exact User Selections)',
+                          'ফেসবুক বুস্ট সম্পূর্ণ সেটআপ (হুবহু কপি করে অ্যাড রান করুন)'
+                        )}
+                      </h4>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {renderCopyFieldRow({
+                          fieldKey: 'bd-goal',
+                          label: 'Goal / Objective',
+                          value: ord.boostDetails.goal,
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'bd-cta',
+                          label: 'Action Button (CTA)',
+                          value: ord.boostDetails.ctaButton,
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'bd-special',
+                          label: 'Special Ad Category',
+                          value: ord.boostDetails.specialCategory,
+                        })}
+                        {renderCopyFieldRow({
+                          fieldKey: 'bd-placements',
+                          label: 'Placements',
+                          value: ord.boostDetails.placements.join(', '),
+                          chips: ord.boostDetails.placements,
+                        })}
+                        {ord.boostDetails.websiteUrl &&
+                          renderCopyFieldRow({
+                            fieldKey: 'bd-website',
+                            label: 'Website URL',
+                            value: ord.boostDetails.websiteUrl,
+                            href: ord.boostDetails.websiteUrl,
+                          })}
+                        {ord.boostDetails.phoneNumber &&
+                          renderCopyFieldRow({
+                            fieldKey: 'bd-phone',
+                            label: 'Call Now Phone',
+                            value: ord.boostDetails.phoneNumber,
+                          })}
+                      </div>
+                      {ord.boostDetails.offerText &&
+                        renderCopyFieldRow({
+                          fieldKey: 'bd-offer',
+                          label: 'Advantage+ Creative / Offer Details',
+                          value: ord.boostDetails.offerText,
+                        })}
+                    </div>
+                  )}
 
                   {/* 2A. Audience Targeting (Boost Campaigns & Combos) */}
                   {!ord.quantity && !ord.animationSpec && (
@@ -4472,6 +4871,90 @@ function AdminControlContent() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN MODAL 4: SAFOLLOW SERVICES BROWSER */}
+      {safollowModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-indigo-500/40 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+                  SAFollow API Catalog
+                </span>
+                <h3 className="mt-1 text-lg font-bold text-white">
+                  Live SAFollow Services ({safollowServices.length})
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Search any service below and click &quot;Use ID&quot; to attach its SAFollow
+                  Service ID when creating or editing your local service catalog.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSafollowModalOpen(false)}
+                className="rounded-lg border border-slate-700 p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="relative my-4">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={safollowSearch}
+                onChange={(e) => setSafollowSearch(e.target.value)}
+                placeholder="Search SAFollow service ID, name, or category (e.g. Facebook, Bangladesh, YouTube)..."
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-xs text-white outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+              {safollowServices
+                .filter((s) => {
+                  const q = safollowSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return `${s.service} ${s.name} ${s.category || ''}`
+                    .toLowerCase()
+                    .includes(q);
+                })
+                .slice(0, 150)
+                .map((s) => (
+                  <div
+                    key={String(s.service)}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded bg-indigo-500/20 px-2 py-0.5 font-mono font-bold text-indigo-300">
+                          ID: {s.service}
+                        </span>
+                        <span className="font-semibold text-white">{s.name}</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {s.category || 'General'} · Rate: ${s.rate || '0'}/1K · Min: {s.min || '—'}{' '}
+                        · Max: {s.max || '—'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewSvcProvider('safollow');
+                        setNewSvcProviderId(String(s.service));
+                        if (!newSvcTitle.trim()) setNewSvcTitle(s.name);
+                        setSafollowModalOpen(false);
+                        setNotice(`Selected SAFollow Service ID ${s.service} (${s.name})`);
+                      }}
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-500"
+                    >
+                      Use ID #{s.service}
+                    </button>
+                  </div>
+                ))}
+            </div>
           </div>
         </div>
       )}

@@ -80,11 +80,34 @@ export interface IMetrics {
   syncSource?: 'meta-api' | 'manual';
 }
 
+export interface IBoostDetails {
+  postUrl: string;
+  goal: string;
+  ctaButton: string;
+  websiteUrl?: string;
+  phoneNumber?: string;
+  specialCategory: string;
+  offerText?: string;
+  locations: string[];
+  ageMin: number;
+  ageMax: number;
+  gender: string;
+  interests: string;
+  placements: string[];
+  dailyBudget: number;
+  durationDays: number;
+  totalBudget: number;
+}
+
 export interface IOrder extends Document {
   orderId: string;
   userId: mongoose.Types.ObjectId;
   metaCampaignId?: string;
   metaAdSetId?: string;
+  provider?: 'manual' | 'safollow';
+  providerOrderId?: string;
+  startCount?: string;
+  remains?: string;
   platform: Platform;
   serviceType: string;
   comboPackageId?: string;
@@ -93,6 +116,7 @@ export interface IOrder extends Document {
   quantity?: number;
   engagementType?: EngagementType;
   animationSpec?: IAnimationSpec;
+  boostDetails?: IBoostDetails;
   targeting: ITargeting;
   budgetUSD: number;
   baseBDT: number;
@@ -149,6 +173,26 @@ const OrderSchema = new Schema<IOrder>(
       type: String,
       trim: true,
       default: '',
+    },
+    provider: {
+      type: String,
+      enum: ['manual', 'safollow'],
+      default: 'manual',
+    },
+    providerOrderId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    startCount: {
+      type: String,
+      trim: true,
+      default: '0',
+    },
+    remains: {
+      type: String,
+      trim: true,
+      default: '0',
     },
     platform: {
       type: String,
@@ -218,6 +262,27 @@ const OrderSchema = new Schema<IOrder>(
         scriptNotes: { type: String, default: '', trim: true, maxlength: 3000 },
         deliverableUrl: { type: String, default: '', trim: true },
         deliveredAt: { type: Date },
+      },
+      required: false,
+    },
+    boostDetails: {
+      type: {
+        postUrl: { type: String, default: '', trim: true },
+        goal: { type: String, default: 'Automatic', trim: true },
+        ctaButton: { type: String, default: 'No button', trim: true },
+        websiteUrl: { type: String, default: '', trim: true },
+        phoneNumber: { type: String, default: '', trim: true },
+        specialCategory: { type: String, default: 'None', trim: true },
+        offerText: { type: String, default: '', trim: true, maxlength: 2500 },
+        locations: { type: [String], default: ['Bangladesh'] },
+        ageMin: { type: Number, default: 18, min: 13, max: 65 },
+        ageMax: { type: Number, default: 65, min: 13, max: 100 },
+        gender: { type: String, default: 'All', trim: true },
+        interests: { type: String, default: '', trim: true },
+        placements: { type: [String], default: ['Facebook', 'Instagram', 'Messenger'] },
+        dailyBudget: { type: Number, default: 1, min: 0 },
+        durationDays: { type: Number, default: 5, min: 1 },
+        totalBudget: { type: Number, default: 5, min: 0 },
       },
       required: false,
     },

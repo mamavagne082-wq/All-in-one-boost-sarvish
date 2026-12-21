@@ -28,6 +28,8 @@ export interface IServiceCatalogItem {
   priceBDT: number;
   unit: CatalogPricingUnit;
   engagementType?: 'Followers' | 'Likes/Reactions' | 'Video Views';
+  provider?: 'manual' | 'safollow';
+  providerServiceId?: string;
   active: boolean;
 }
 
@@ -155,6 +157,16 @@ const ServiceCatalogItemSchema = new Schema<IServiceCatalogItem>(
       type: String,
       enum: ['Followers', 'Likes/Reactions', 'Video Views'],
       required: false,
+    },
+    provider: {
+      type: String,
+      enum: ['manual', 'safollow'],
+      default: 'manual',
+    },
+    providerServiceId: {
+      type: String,
+      default: '',
+      trim: true,
     },
     active: { type: Boolean, default: true },
   },
@@ -670,7 +682,7 @@ export const DEFAULT_SETTINGS_DATA = {
       unit: 'per_min' as const,
       active: true,
     },
-  ],
+  ] as IServiceCatalogItem[],
   agencyFbLink: 'https://facebook.com/am-boost-service',
   paymentAccounts: {
     bkash: '+880 1700-000001 (Personal/Merchant)',

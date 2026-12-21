@@ -51,6 +51,7 @@ import {
   sendOrderCompletedEmail,
   sendOtpViaGmail,
 } from './src/services/gmailOtpMailer';
+import safollowRoutes from './src/routes/safollow';
 import { sendTelegramAdminAlert } from './src/services/telegramBot';
 
 dotenv.config();
@@ -144,6 +145,7 @@ app.use(bodyParser.urlencoded({ extended: true, limit: '35mb' }));
 const UPLOADS_VIDEO_DIR = path.resolve(process.cwd(), 'uploads', 'videos');
 fs.mkdirSync(UPLOADS_VIDEO_DIR, { recursive: true });
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+app.use('/api/safollow', safollowRoutes);
 
 function generateOrderId(): string {
   const token = crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -1476,6 +1478,8 @@ app.put(
             ...(validEng.has(String(item.engagementType))
               ? { engagementType: String(item.engagementType) }
               : {}),
+            provider: item.provider === 'safollow' ? 'safollow' : 'manual',
+            providerServiceId: String(item.providerServiceId || '').trim(),
             active: item.active !== false,
           }));
         pricingChanged = true;
@@ -2003,6 +2007,7 @@ app.post(
         quantity,
         engagementType,
         animationSpec,
+        boostDetails,
         targeting,
         budgetUSD,
         durationDays,
@@ -2130,6 +2135,9 @@ app.post(
           resolvedPostUrl,
           String(serviceType || ''),
           String(animationSpec?.scriptNotes || ''),
+          String(boostDetails?.offerText || ''),
+          String(boostDetails?.interests || ''),
+          String(boostDetails?.websiteUrl || ''),
           String(targeting?.audienceKeywords || ''),
           String(targeting?.area || ''),
         ],
@@ -2422,6 +2430,37 @@ app.post(
           ? 'Access Approved'
           : 'Pending Verification';
 
+      const sanitizedBoostDetails =
+        boostDetails && typeof boostDetails === 'object'
+          ? {
+              postUrl: String(boostDetails.postUrl || resolvedPostUrl).trim(),
+              goal: String(boostDetails.goal || objective).trim(),
+              ctaButton: String(boostDetails.ctaButton || 'No button').trim(),
+              websiteUrl: String(boostDetails.websiteUrl || '').trim(),
+              phoneNumber: String(boostDetails.phoneNumber || '').trim(),
+              specialCategory: String(boostDetails.specialCategory || 'None').trim(),
+              offerText: String(boostDetails.offerText || '').trim().slice(0, 2500),
+              locations: Array.isArray(boostDetails.locations)
+                ? boostDetails.locations.map((l: unknown) => String(l).trim()).filter(Boolean)
+                : countries,
+              ageMin: Math.max(13, Math.min(65, Math.floor(Number(boostDetails.ageMin) || ageMin))),
+              ageMax: Math.max(13, Math.min(100, Math.floor(Number(boostDetails.ageMax) || ageMax))),
+              gender: String(boostDetails.gender || gender).trim(),
+              interests: String(
+                boostDetails.interests || targeting?.audienceKeywords || ''
+              ).trim(),
+              placements: Array.isArray(boostDetails.placements) && boostDetails.placements.length > 0
+                ? boostDetails.placements.map((p: unknown) => String(p).trim()).filter(Boolean)
+                : ['Facebook', 'Instagram', 'Messenger'],
+              dailyBudget: Math.max(0.5, roundTwo(Number(boostDetails.dailyBudget) || resolvedDailyUSD)),
+              durationDays: resolvedDays,
+              totalBudget: Math.max(1, roundTwo(Number(boostDetails.totalBudget) || resolvedBudgetUSD)),
+            }
+          : undefined;
+
+      const resolvedProvider =
+        matchedCatalogItem?.provider === 'safollow' ? 'safollow' : 'manual';
+
       let createdOrder = null;
       for (let attempt = 0; attempt < 5; attempt++) {
         const candidateId = generateOrderId();
@@ -2429,12 +2468,14 @@ app.post(
           createdOrder = await Order.create({
             orderId: candidateId,
             userId: req.user!.userId,
+            provider: resolvedProvider,
             platform,
             serviceType: resolvedServiceType,
             ...(comboPackageId ? { comboPackageId } : {}),
             ...(resolvedQuantity ? { quantity: resolvedQuantity } : {}),
             ...(resolvedEngagementType ? { engagementType: resolvedEngagementType } : {}),
             ...(resolvedAnimationSpec ? { animationSpec: resolvedAnimationSpec } : {}),
+            ...(sanitizedBoostDetails ? { boostDetails: sanitizedBoostDetails } : {}),
             objective,
             postUrl: resolvedPostUrl,
             targeting: {
