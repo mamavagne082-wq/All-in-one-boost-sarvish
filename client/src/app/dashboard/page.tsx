@@ -457,6 +457,7 @@ function DashboardContent() {
   // Chat state
   const [chatText, setChatText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
+  const chatContainerRef = useRef<HTMLDivElement | null>(null);
 
   const loadUserWorkspace = useCallback(async (currentUserId: string) => {
     const [settingsRes, ordersRes, msgRes, walletRes] = await Promise.all([
@@ -532,6 +533,9 @@ function DashboardContent() {
           : fetchUserOrders()
               .then((res) => setOrders(res.orders))
               .catch(() => {}),
+        fetchUserMessages(user._id)
+          .then((res) => setMessages(res.messages))
+          .catch(() => {}),
       ]);
     }, 15000);
 
@@ -539,6 +543,25 @@ function DashboardContent() {
       window.clearInterval(timer);
     };
   }, [user, autoSyncEnabled, orders, handleSyncMeta]);
+
+  useEffect(() => {
+    if (!user || activeView !== 'chat') return;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const timer = window.setInterval(() => {
+      fetchUserMessages(user._id)
+        .then((res) => setMessages(res.messages))
+        .catch(() => {});
+    }, 5000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [user, activeView]);
+
+  useEffect(() => {
+    if (chatContainerRef.current && (activeView === 'chat' || activeView === 'orders')) {
+      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+    }
+  }, [messages.length, activeView]);
 
   useEffect(() => {
     if (!user || !hasFocusedService || activeView !== 'create') return;
@@ -1446,6 +1469,19 @@ function DashboardContent() {
                 `টপআপ ও ওয়ালেট (৳${walletBalanceBDT.toLocaleString()})`
               )}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => router.push('/dashboard?view=chat')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeView === 'chat'
+                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
+                : 'border border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700 hover:text-white'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>{bi('Live Admin Chat', 'অ্যাডমিন লাইভ চ্যাট')}</span>
           </button>
         </div>
       </div>
@@ -4179,7 +4215,10 @@ function DashboardContent() {
             </div>
           </div>
 
-          <div className="h-80 space-y-2.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <div
+            ref={chatContainerRef}
+            className="h-80 space-y-2.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-4"
+          >
             {messages.length === 0 ? (
               <p className="py-24 text-center text-xs text-slate-500">
                 {bi(
@@ -4211,6 +4250,12 @@ function DashboardContent() {
               ))
             )}
           </div>
+
+          {formError && (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              {formError}
+            </div>
+          )}
 
           <form onSubmit={handleSendChat} className="flex gap-2">
             <input

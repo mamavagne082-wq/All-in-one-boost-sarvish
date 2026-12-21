@@ -1,13 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import { Globe, Headphones, MessageCircle, MessageSquare, Send, X } from 'lucide-react';
 import { AgencySettings, DEFAULT_SETTINGS, fetchSettings } from '@/lib/api';
 import { usePreferences } from './AppPreferencesProvider';
 
-export function FloatingContact() {
+function FloatingContactInner() {
   const { bi } = usePreferences();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const view = searchParams.get('view');
+
   const [open, setOpen] = useState(false);
   const [links, setLinks] = useState(DEFAULT_SETTINGS.contactLinks);
 
@@ -24,6 +29,11 @@ export function FloatingContact() {
       cancelled = true;
     };
   }, []);
+
+  // Hide floating support widget while user is actively using the embedded Dashboard Live Chat
+  if (pathname === '/dashboard' && (view === 'chat' || view === 'orders')) {
+    return null;
+  }
 
   return (
     <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2.5">
@@ -80,5 +90,13 @@ export function FloatingContact() {
         <span>{bi('Support', 'সাপোর্ট')}</span>
       </button>
     </div>
+  );
+}
+
+export function FloatingContact() {
+  return (
+    <Suspense fallback={null}>
+      <FloatingContactInner />
+    </Suspense>
   );
 }
