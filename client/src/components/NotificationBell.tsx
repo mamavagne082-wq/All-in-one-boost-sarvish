@@ -73,7 +73,7 @@ export function NotificationBell() {
   }
 
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       <button
         type="button"
         onClick={() => {
@@ -82,7 +82,7 @@ export function NotificationBell() {
           if (next) void loadNotifications();
         }}
         aria-label={bi('Notifications', 'নোটিফিকেশন')}
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 transition hover:border-blue-500 hover:text-white"
+        className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 transition hover:border-blue-500 hover:text-white sm:h-9 sm:w-9"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (

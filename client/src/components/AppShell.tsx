@@ -270,8 +270,8 @@ export function AppShell({
     <div className="flex min-h-screen flex-col">
       {/* Top Navbar */}
       <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-full items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-full items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5 md:flex-initial">
             {/* Desktop 2-Line / Cross Menu Toggle (PC) */}
             <button
               type="button"
@@ -281,7 +281,7 @@ export function AppShell({
               title={
                 sidebarOpen ? bi('Hide Menu', 'মেনু হাইড করুন') : bi('Open Menu', 'মেনু খুলুন')
               }
-              className="hidden h-9 w-9 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-slate-200 transition hover:border-blue-500 hover:text-white md:inline-flex"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-slate-200 transition hover:border-blue-500 hover:text-white md:inline-flex"
             >
               {sidebarOpen ? (
                 <X className="h-4 w-4 text-slate-100" />
@@ -296,7 +296,7 @@ export function AppShell({
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-expanded={mobileOpen}
               aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-slate-100 transition hover:border-blue-500 hover:text-white md:hidden"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-slate-100 transition hover:border-blue-500 hover:text-white md:hidden"
             >
               {mobileOpen ? (
                 <X className="h-4 w-4 text-slate-100" />
@@ -309,7 +309,7 @@ export function AppShell({
           </div>
 
           {/* Top Navigation Links (Visible when logged out, or compact quick bar on desktop) */}
-          <div className="hidden items-center gap-1.5 md:flex">
+          <div className="hidden shrink-0 items-center gap-1.5 md:flex">
             {!user &&
               PUBLIC_NAV_LINKS.map((item) => {
                 const Icon = item.icon;
@@ -559,31 +559,22 @@ export function AppShell({
           </div>
 
           {/* Mobile Controls (< md) */}
-          <div className="flex items-center gap-1.5 md:hidden">
-            <button
-              type="button"
-              onClick={() => setCurrency(currency === 'BDT' ? 'USD' : 'BDT')}
-              aria-label="Toggle currency"
-              className="inline-flex h-8 items-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-bold text-emerald-300 hover:border-emerald-400"
-            >
-              {currency === 'BDT' ? '৳ BDT' : '$ USD'}
-            </button>
-
+          <div className="flex shrink-0 items-center gap-1.5 md:hidden">
             <button
               type="button"
               onClick={() => setLang(lang === 'en' ? 'bn' : 'en')}
               aria-label="Toggle language"
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 text-[11px] font-bold text-slate-100 hover:border-blue-500"
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 text-[11px] font-bold text-slate-100 hover:border-blue-500"
             >
-              <Languages className="h-3 w-3 text-blue-400" />
-              <span>{lang === 'en' ? 'বাংলা' : 'EN'}</span>
+              <Languages className="h-3 w-3 shrink-0 text-blue-400" />
+              <span>{lang === 'en' ? 'বাং' : 'EN'}</span>
             </button>
 
             <button
               type="button"
               onClick={toggleTheme}
               aria-label="Toggle theme"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-100 hover:border-blue-500"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-100 hover:border-blue-500"
             >
               {theme === 'dark' ? (
                 <Sun className="h-3.5 w-3.5 text-amber-400" />
@@ -598,7 +589,7 @@ export function AppShell({
                 <Link
                   href="/settings"
                   aria-label="Profile Settings"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold text-white"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold text-white"
                 >
                   {user.name.trim().charAt(0).toUpperCase()}
                 </Link>
@@ -606,9 +597,9 @@ export function AppShell({
             ) : (
               <Link
                 href="/login"
-                className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[11px] font-bold text-white"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[11px] font-bold text-white"
               >
-                <LogIn className="h-3 w-3" />
+                <LogIn className="h-3 w-3 shrink-0" />
                 <span>{bi('Login', 'লগইন')}</span>
               </Link>
             )}
@@ -838,7 +829,37 @@ export function AppShell({
             </nav>
           </div>
 
-          <div className="space-y-3 border-t border-slate-800 pt-5">
+          <div className="space-y-3 border-t border-slate-800 pt-4">
+            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/75 px-3 py-2 text-xs">
+              <span className="font-semibold text-slate-300">
+                {bi('Currency', 'কারেন্সি')}
+              </span>
+              <div className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCurrency('BDT')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                    currency === 'BDT'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  ৳ BDT
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrency('USD')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                    currency === 'USD'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  $ USD
+                </button>
+              </div>
+            </div>
+
             {user ? (
               <>
                 <div className="rounded-xl border border-slate-800 bg-slate-900/75 px-4 py-3 text-xs">
