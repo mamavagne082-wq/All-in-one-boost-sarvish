@@ -1,7 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Globe, Headphones, MessageCircle, Send, X } from 'lucide-react';
+import { Globe, Headphones, MessageCircle, MessageSquare, Send, X } from 'lucide-react';
 import { AgencySettings, DEFAULT_SETTINGS, fetchSettings } from '@/lib/api';
 import { usePreferences } from './AppPreferencesProvider';
 
@@ -31,6 +32,14 @@ export function FloatingContact() {
           <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             {bi('Direct Support Desk', 'সরাসরি যোগাযোগ')}
           </div>
+          <Link
+            href="/dashboard?view=chat"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-blue-300 hover:bg-slate-800 hover:text-white"
+          >
+            <MessageSquare className="h-4 w-4 text-blue-400" />
+            <span>{bi('Dashboard Live Chat', 'ড্যাশবোর্ড লাইভ চ্যাট')}</span>
+          </Link>
           <a
             href={links.whatsapp}
             target="_blank"

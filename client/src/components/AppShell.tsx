@@ -83,6 +83,12 @@ const SIDEBAR_LINKS = [
     bn: 'টপআপ ও ওয়ালেট',
     icon: Wallet,
   },
+  {
+    href: '/dashboard?view=chat',
+    en: 'Live Admin Chat',
+    bn: 'অ্যাডমিন লাইভ চ্যাট',
+    icon: MessageSquare,
+  },
   { href: '/faq', en: 'FAQ & Guidelines', bn: 'গাইডলাইন ও FAQ', icon: HelpCircle },
   { href: '/help', en: '24/7 Help Service', bn: '২৪/৭ হেল্প সার্ভিস', icon: Headphones },
   { href: '/settings', en: 'Profile & Settings', bn: 'প্রোফাইল ও সেটিংস', icon: Settings },
@@ -123,7 +129,7 @@ function checkNavItemActive(
   if (!rawQuery) {
     if (rawPath === '/dashboard') {
       const view = searchParams?.get('view');
-      return view !== 'orders' && view !== 'topup';
+      return view !== 'orders' && view !== 'topup' && view !== 'chat';
     }
     if (rawPath === '/admin') {
       return !searchParams?.get('tab');

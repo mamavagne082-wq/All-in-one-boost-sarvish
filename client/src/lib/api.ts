@@ -33,9 +33,13 @@ export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket' | 'Binance Pay' | 'Wall
 
 export type OrderStatus =
   | 'Pending Verification'
+  | 'Pending Approval'
   | 'Access Approved'
   | 'Active/Running'
+  | 'In progress'
+  | 'Partial'
   | 'Completed'
+  | 'Canceled'
   | 'Rejected'
   | 'Flagged for Review';
 
@@ -107,6 +111,9 @@ export interface ServiceCatalogItem {
   engagementType?: EngagementType;
   provider?: 'manual' | 'safollow';
   providerServiceId?: string;
+  providerRateUSD?: number;
+  minQty?: number;
+  maxQty?: number;
   active: boolean;
 }
 
@@ -211,7 +218,10 @@ export interface BoostOrder {
   metaCampaignId?: string;
   metaAdSetId?: string;
   provider?: 'manual' | 'safollow';
+  providerServiceId?: string;
   providerOrderId?: string;
+  providerCostUSD?: number;
+  providerCostBDT?: number;
   startCount?: string;
   remains?: string;
   platform: Platform;
@@ -1212,6 +1222,18 @@ export async function fetchUserOrders(): Promise<{ success: boolean; orders: Boo
   return handleJson(res);
 }
 
+export async function fetchLatestUserOrder(
+  platform: Platform
+): Promise<{ success: boolean; order: BoostOrder | null }> {
+  const params = new URLSearchParams({ platform, limit: '1' });
+  const res = await fetch(`${API_BASE_URL}/api/orders/user?${params.toString()}`, {
+    headers: authHeaders(),
+    cache: 'no-store',
+  });
+  const data = await handleJson<{ success: boolean; orders: BoostOrder[] }>(res);
+  return { success: true, order: data.orders?.[0] ?? null };
+}
+
 export async function fetchAllOrders(filters?: {
   platform?: Platform | 'All';
   status?: OrderStatus | 'All';
@@ -1658,6 +1680,38 @@ export async function syncSafollowOrderStatus(
       cache: 'no-store',
     }
   );
+  return handleJson(res);
+}
+
+export async function sendAdminOrderToSafollow(
+  idOrOrderId: string,
+  payload?: { serviceId?: string; quantity?: number }
+): Promise<{
+  success: boolean;
+  providerOrderId: string;
+  order: BoostOrder | null;
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/admin/orders/${encodeURIComponent(idOrOrderId)}/send-safollow`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload ?? {}),
+    }
+  );
+  return handleJson(res);
+}
+
+export async function syncAllSafollowOrders(): Promise<{
+  success: boolean;
+  syncedCount: number;
+  orders?: BoostOrder[];
+  message?: string;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/orders/sync-safollow`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
   return handleJson(res);
 }
 

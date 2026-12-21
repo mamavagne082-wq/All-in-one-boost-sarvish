@@ -73,7 +73,6 @@ import {
   createAdminPromo,
   createAdminUser,
   deleteAdminPromo,
-  dispatchSafollowOrder,
   fetchAdminAlertsConfig,
   fetchAdminDeposits,
   fetchAdminPromos,
@@ -92,8 +91,10 @@ import {
   requestSafollowRefill,
   resendLoginOtp,
   reviewWalletDeposit,
+  sendAdminOrderToSafollow,
   sendSupportMessage,
   setStoredSession,
+  syncAllSafollowOrders,
   syncSafollowOrderStatus,
   testAdminAlerts,
   toggleBanUser,
@@ -128,19 +129,27 @@ const PLATFORMS: ('All' | Platform)[] = [
 ];
 
 const STATUSES: OrderStatus[] = [
+  'Pending Approval',
   'Pending Verification',
   'Access Approved',
+  'In progress',
   'Active/Running',
+  'Partial',
   'Completed',
+  'Canceled',
   'Rejected',
   'Flagged for Review',
 ];
 
 const STATUS_BADGE: Record<OrderStatus, string> = {
   'Pending Verification': 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+  'Pending Approval': 'border-yellow-500/40 bg-yellow-500/10 text-yellow-300',
   'Access Approved': 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
   'Active/Running': 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+  'In progress': 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+  Partial: 'border-purple-500/40 bg-purple-500/10 text-purple-300',
   Completed: 'border-blue-500/40 bg-blue-500/10 text-blue-300',
+  Canceled: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
   Rejected: 'border-red-500/40 bg-red-500/10 text-red-300',
   'Flagged for Review': 'border-orange-500/40 bg-orange-500/10 text-orange-300',
 };
@@ -257,6 +266,9 @@ function AdminControlContent() {
   const [newSvcEngType, setNewSvcEngType] = useState<EngagementType>('Followers');
   const [newSvcProvider, setNewSvcProvider] = useState<'manual' | 'safollow'>('manual');
   const [newSvcProviderId, setNewSvcProviderId] = useState('');
+  const [newSvcProviderRateUSD, setNewSvcProviderRateUSD] = useState('0');
+  const [newSvcMinQty, setNewSvcMinQty] = useState('100');
+  const [newSvcMaxQty, setNewSvcMaxQty] = useState('1000000');
 
   // SAFollow API Integration states
   const [safollowBalance, setSafollowBalance] = useState<{
@@ -272,6 +284,7 @@ function AdminControlContent() {
     Record<string, { serviceId: string; quantity: string }>
   >({});
   const [safollowActionOrderId, setSafollowActionOrderId] = useState<string | null>(null);
+  const [syncingAllSafollow, setSyncingAllSafollow] = useState(false);
 
   // Inbox state
   const [selectedUserId, setSelectedUserId] = useState<string>('');
@@ -1207,29 +1220,50 @@ function AdminControlContent() {
 
   async function handleDispatchSafollow(order: BoostOrder, serviceId: string, qty: number) {
     if (!serviceId.trim()) {
-      setError('Enter the SAFollow Service ID before dispatching.');
+      setError('Enter the SAFollow Service ID before sending to SAFollow.');
       return;
     }
     setSafollowActionOrderId(order.orderId);
     setError(null);
     setNotice(null);
     try {
-      const res = await dispatchSafollowOrder({
-        service: serviceId.trim(),
-        url: order.postUrl,
+      const res = await sendAdminOrderToSafollow(order.orderId, {
+        serviceId: serviceId.trim(),
         quantity: Math.max(10, qty || order.quantity || 1000),
-        localOrderId: order.orderId,
       });
-      if (res.localOrder) {
-        setOrders((prev) => prev.map((o) => (o.orderId === order.orderId ? res.localOrder! : o)));
+      if (res.order) {
+        setOrders((prev) => prev.map((o) => (o.orderId === order.orderId ? res.order! : o)));
       }
       setNotice(
-        `Order ${order.orderId} dispatched to SAFollow! Provider Order ID: #${res.order}`
+        `Sent ✓ Order ${order.orderId} dispatched to SAFollow (ID: #${res.providerOrderId})`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'SAFollow order dispatch failed.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to send to SAFollow. Order remains Pending Approval.'
+      );
     } finally {
       setSafollowActionOrderId(null);
+    }
+  }
+
+  async function handleBulkSyncSafollow() {
+    setSyncingAllSafollow(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await syncAllSafollowOrders();
+      if (res.orders) {
+        setOrders(res.orders);
+      }
+      setNotice(
+        res.message || `Synced ${res.syncedCount} active SAFollow order(s) live!`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bulk SAFollow status sync failed.');
+    } finally {
+      setSyncingAllSafollow(false);
     }
   }
 
@@ -1722,6 +1756,46 @@ function AdminControlContent() {
       {/* TAB 1: ORDERS & PAYMENT MANAGEMENT */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-500/35 bg-indigo-950/20 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-bold uppercase tracking-wider text-indigo-300">
+                SAFollow Panel (Admin Only)
+              </span>
+              <span className="rounded-lg border border-indigo-500/30 bg-slate-950 px-2.5 py-1 font-mono font-bold text-white">
+                {safollowBalance
+                  ? `Balance: ${safollowBalance.balance} ${safollowBalance.currency || 'USD'}`
+                  : 'Balance: Click Check'}
+              </span>
+              <button
+                type="button"
+                disabled={safollowBalanceLoading}
+                onClick={() => void handleCheckSafollowBalance()}
+                className="rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-1 font-semibold text-indigo-200 hover:bg-indigo-600/35 disabled:opacity-60"
+              >
+                {safollowBalanceLoading ? 'Checking...' : 'Check Balance'}
+              </button>
+              <button
+                type="button"
+                disabled={safollowServicesLoading}
+                onClick={() => void handleLoadSafollowServices()}
+                className="rounded-lg border border-cyan-500/40 bg-cyan-600/20 px-3 py-1 font-semibold text-cyan-200 hover:bg-cyan-600/35 disabled:opacity-60"
+              >
+                {safollowServicesLoading ? 'Loading...' : 'Browse SAFollow Services'}
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={syncingAllSafollow}
+              onClick={() => void handleBulkSyncSafollow()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncingAllSafollow ? 'animate-spin' : ''}`} />
+              <span>
+                {syncingAllSafollow ? 'Syncing All...' : 'Sync All Order Statuses'}
+              </span>
+            </button>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1.5">
               {PLATFORMS.map((p) => (
@@ -1756,6 +1830,46 @@ function AdminControlContent() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-500/35 bg-indigo-950/20 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-bold uppercase tracking-wider text-indigo-300">
+                SAFollow Panel (Admin Only)
+              </span>
+              <span className="rounded-lg border border-indigo-500/30 bg-slate-950 px-2.5 py-1 font-mono font-bold text-white">
+                {safollowBalance
+                  ? `Balance: ${safollowBalance.balance} ${safollowBalance.currency || 'USD'}`
+                  : 'Balance: Click Check'}
+              </span>
+              <button
+                type="button"
+                disabled={safollowBalanceLoading}
+                onClick={() => void handleCheckSafollowBalance()}
+                className="rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-1 font-semibold text-indigo-200 hover:bg-indigo-600/35 disabled:opacity-60"
+              >
+                {safollowBalanceLoading ? 'Checking...' : 'Check Balance'}
+              </button>
+              <button
+                type="button"
+                disabled={safollowServicesLoading}
+                onClick={() => void handleLoadSafollowServices()}
+                className="rounded-lg border border-cyan-500/40 bg-cyan-600/20 px-3 py-1 font-semibold text-cyan-200 hover:bg-cyan-600/35 disabled:opacity-60"
+              >
+                {safollowServicesLoading ? 'Loading...' : 'Browse SAFollow Services'}
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={syncingAllSafollow}
+              onClick={() => void handleBulkSyncSafollow()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncingAllSafollow ? 'animate-spin' : ''}`} />
+              <span>
+                {syncingAllSafollow ? 'Syncing All...' : 'Sync All Order Statuses'}
+              </span>
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2150,7 +2264,7 @@ function AdminControlContent() {
                       )}
                     </div>
 
-                    {/* SAFollow Automated SMM Provider Bar */}
+                    {/* SAFollow Approved Fulfillment + Profit Margin Card */}
                     {(order.quantity ||
                       order.provider === 'safollow' ||
                       order.providerOrderId ||
@@ -2161,84 +2275,154 @@ function AdminControlContent() {
                         (s) => s.id === order.catalogItemId
                       );
                       const sfDraft = safollowDrafts[order.orderId] ?? {
-                        serviceId: catalogMatch?.providerServiceId || '',
+                        serviceId:
+                          order.providerServiceId || catalogMatch?.providerServiceId || '',
                         quantity: String(order.quantity || 1000),
                       };
                       const busy = safollowActionOrderId === order.orderId;
+                      const estQty = Math.max(10, Number(sfDraft.quantity) || order.quantity || 1000);
+                      const catalogRateUSD = Number(catalogMatch?.providerRateUSD) || 0;
+                      const estCostUSD =
+                        order.providerCostUSD && order.providerCostUSD > 0
+                          ? order.providerCostUSD
+                          : catalogRateUSD > 0
+                            ? Math.round((estQty / 1000) * catalogRateUSD * 100) / 100
+                            : 0;
+                      const estCostBDT =
+                        order.providerCostBDT && order.providerCostBDT > 0
+                          ? order.providerCostBDT
+                          : estCostUSD > 0
+                            ? Math.round(estCostUSD * settings.usdRate)
+                            : 0;
+                      const netProfitBDT = order.totalBDT - estCostBDT;
+
                       return (
-                        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-950/20 px-3 py-2 text-xs">
-                          <span className="font-bold text-indigo-300">SAFollow API:</span>
-                          {order.providerOrderId ? (
-                            <>
-                              <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-cyan-300">
-                                ID #{order.providerOrderId}
+                        <div className="space-y-2.5 rounded-xl border border-indigo-500/35 bg-indigo-950/20 p-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-500/20 pb-2">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <span>
+                                User Paid:{' '}
+                                <strong className="text-white">
+                                  ৳{order.totalBDT.toLocaleString()}
+                                </strong>
                               </span>
-                              <span className="text-slate-300">
-                                Start: <strong>{order.startCount || '0'}</strong> · Remains:{' '}
-                                <strong>{order.remains || '0'}</strong>
+                              <span>
+                                Est. SAFollow Cost:{' '}
+                                <strong className="text-amber-300">
+                                  {estCostUSD > 0
+                                    ? `$${estCostUSD.toFixed(3)} (৳${estCostBDT.toLocaleString()})`
+                                    : 'Set Rate USD in Catalog'}
+                                </strong>
                               </span>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void handleSyncSafollow(order)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
-                              >
-                                <RefreshCw className={`h-3 w-3 ${busy ? 'animate-spin' : ''}`} />
-                                <span>Sync Status</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void handleRefillSafollow(order)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
-                              >
-                                <span>Refill</span>
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <input
-                                type="text"
-                                value={sfDraft.serviceId}
-                                onChange={(e) =>
-                                  setSafollowDrafts((prev) => ({
-                                    ...prev,
-                                    [order.orderId]: { ...sfDraft, serviceId: e.target.value },
-                                  }))
-                                }
-                                placeholder="SAFollow Service ID"
-                                className="w-36 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-white"
-                              />
-                              <input
-                                type="number"
-                                min={10}
-                                value={sfDraft.quantity}
-                                onChange={(e) =>
-                                  setSafollowDrafts((prev) => ({
-                                    ...prev,
-                                    [order.orderId]: { ...sfDraft, quantity: e.target.value },
-                                  }))
-                                }
-                                placeholder="Qty"
-                                className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white"
-                              />
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void handleDispatchSafollow(
-                                    order,
-                                    sfDraft.serviceId,
-                                    Number(sfDraft.quantity) || 1000
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
-                              >
-                                <Send className="h-3 w-3" />
-                                <span>{busy ? 'Sending...' : 'Send to SAFollow'}</span>
-                              </button>
-                            </>
-                          )}
+                              <span>
+                                Net Profit:{' '}
+                                <strong
+                                  className={
+                                    netProfitBDT >= 0 ? 'text-emerald-400' : 'text-red-400'
+                                  }
+                                >
+                                  ৳{netProfitBDT.toLocaleString()}
+                                </strong>
+                              </span>
+                            </div>
+                            <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-indigo-200">
+                              Provider Order ID:{' '}
+                              {order.providerOrderId ? `#${order.providerOrderId}` : 'Not Sent'} ·
+                              Start: {order.startCount || '0'} · Remains: {order.remains || '0'} ·
+                              Status: {order.status}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-indigo-300">SAFollow Fulfillment:</span>
+                            {order.providerOrderId ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-3 py-1 text-[11px] font-bold text-emerald-300 opacity-90"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  <span>Sent ✓ (ID: {order.providerOrderId})</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleSyncSafollow(order)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
+                                >
+                                  <RefreshCw className={`h-3 w-3 ${busy ? 'animate-spin' : ''}`} />
+                                  <span>Sync Status</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleRefillSafollow(order)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+                                >
+                                  <span>Refill</span>
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <input
+                                  type="text"
+                                  value={sfDraft.serviceId}
+                                  onChange={(e) =>
+                                    setSafollowDrafts((prev) => ({
+                                      ...prev,
+                                      [order.orderId]: { ...sfDraft, serviceId: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="SAFollow Service ID"
+                                  className="w-36 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-white"
+                                />
+                                <input
+                                  type="number"
+                                  min={10}
+                                  value={sfDraft.quantity}
+                                  onChange={(e) =>
+                                    setSafollowDrafts((prev) => ({
+                                      ...prev,
+                                      [order.orderId]: { ...sfDraft, quantity: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="Qty"
+                                  className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busy || order.status === 'Rejected' || order.status === 'Canceled'}
+                                  onClick={() =>
+                                    void handleDispatchSafollow(
+                                      order,
+                                      sfDraft.serviceId,
+                                      Number(sfDraft.quantity) || 1000
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                >
+                                  <Send className="h-3 w-3" />
+                                  <span>
+                                    {busy ? 'Sending...' : 'Approve & Send to SAFollow'}
+                                  </span>
+                                </button>
+                                {order.status !== 'Rejected' && order.status !== 'Canceled' && (
+                                  <button
+                                    type="button"
+                                    disabled={updatingOrderId === order.orderId}
+                                    onClick={() =>
+                                      void handleOrderAction(order, { status: 'Rejected' })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1 text-[11px] font-bold text-red-300 hover:bg-red-500/25 disabled:opacity-50"
+                                  >
+                                    <XCircle className="h-3 w-3" />
+                                    <span>Reject &amp; Refund</span>
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
                       );
                     })()}
@@ -2531,7 +2715,7 @@ function AdminControlContent() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                      <div className="flex w-full gap-1.5 pt-1">
+                      <div className="flex w-full flex-wrap gap-1.5 pt-1">
                         <select
                           aria-label={`Provider for ${item.title}`}
                           value={item.provider || 'manual'}
@@ -2553,21 +2737,42 @@ function AdminControlContent() {
                           <option value="safollow">SAFollow</option>
                         </select>
                         {item.provider === 'safollow' && (
-                          <input
-                            type="text"
-                            value={item.providerServiceId || ''}
-                            onChange={(e) =>
-                              updateCatalogList(
-                                currentCatalog.map((c) =>
-                                  c.id === item.id
-                                    ? { ...c, providerServiceId: e.target.value }
-                                    : c
+                          <>
+                            <input
+                              type="text"
+                              value={item.providerServiceId || ''}
+                              onChange={(e) =>
+                                updateCatalogList(
+                                  currentCatalog.map((c) =>
+                                    c.id === item.id
+                                      ? { ...c, providerServiceId: e.target.value }
+                                      : c
+                                  )
                                 )
-                              )
-                            }
-                            placeholder="SF ID"
-                            className="w-16 rounded-lg border border-indigo-500/40 bg-slate-900 px-2 py-1 font-mono text-[10px] text-white"
-                          />
+                              }
+                              placeholder="SF ID"
+                              title="SAFollow Service ID"
+                              className="w-16 rounded-lg border border-indigo-500/40 bg-slate-900 px-2 py-1 font-mono text-[10px] text-white"
+                            />
+                            <input
+                              type="number"
+                              step="0.001"
+                              min={0}
+                              value={item.providerRateUSD ?? 0}
+                              onChange={(e) =>
+                                updateCatalogList(
+                                  currentCatalog.map((c) =>
+                                    c.id === item.id
+                                      ? { ...c, providerRateUSD: Number(e.target.value) || 0 }
+                                      : c
+                                  )
+                                )
+                              }
+                              placeholder="$/1K"
+                              title="SAFollow Cost Rate (USD / 1K)"
+                              className="w-16 rounded-lg border border-amber-500/40 bg-slate-900 px-2 py-1 font-mono text-[10px] text-amber-200"
+                            />
+                          </>
                         )}
                       </div>
                     </div>
@@ -2666,6 +2871,9 @@ function AdminControlContent() {
                           : {}),
                         provider: newSvcProvider,
                         providerServiceId: newSvcProviderId.trim(),
+                        providerRateUSD: Number(newSvcProviderRateUSD) || 0,
+                        minQty: Math.max(1, Number(newSvcMinQty) || 100),
+                        maxQty: Math.max(1, Number(newSvcMaxQty) || 1000000),
                         active: true,
                       };
                       const nextList = [...currentCatalog, newItem];
@@ -2673,6 +2881,7 @@ function AdminControlContent() {
                       setNewSvcTitle('');
                       setNewSvcDesc('');
                       setNewSvcProviderId('');
+                      setNewSvcProviderRateUSD('0');
                       void persistGlobalSettings(
                         { ...settings, serviceCatalog: nextList },
                         `Added "${newItem.title}" to ${catalogPlatformTab}!`
@@ -2697,13 +2906,40 @@ function AdminControlContent() {
                   <option value="safollow">SAFollow API</option>
                 </select>
                 {newSvcProvider === 'safollow' && (
-                  <input
-                    type="text"
-                    value={newSvcProviderId}
-                    onChange={(e) => setNewSvcProviderId(e.target.value)}
-                    placeholder="SAFollow Service ID (e.g. 1245)"
-                    className="w-48 rounded-lg border border-indigo-500/40 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white"
-                  />
+                  <>
+                    <input
+                      type="text"
+                      value={newSvcProviderId}
+                      onChange={(e) => setNewSvcProviderId(e.target.value)}
+                      placeholder="SAFollow Service ID (e.g. 1245)"
+                      className="w-40 rounded-lg border border-indigo-500/40 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      step="0.001"
+                      min={0}
+                      value={newSvcProviderRateUSD}
+                      onChange={(e) => setNewSvcProviderRateUSD(e.target.value)}
+                      placeholder="Cost USD / 1K"
+                      className="w-28 rounded-lg border border-amber-500/40 bg-slate-950 px-2.5 py-1 font-mono text-xs text-amber-200"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={newSvcMinQty}
+                      onChange={(e) => setNewSvcMinQty(e.target.value)}
+                      placeholder="Min Qty"
+                      className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={newSvcMaxQty}
+                      onChange={(e) => setNewSvcMaxQty(e.target.value)}
+                      placeholder="Max Qty"
+                      className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                    />
+                  </>
                 )}
               </div>
 
@@ -4944,6 +5180,9 @@ function AdminControlContent() {
                       onClick={() => {
                         setNewSvcProvider('safollow');
                         setNewSvcProviderId(String(s.service));
+                        setNewSvcProviderRateUSD(String(s.rate || '0'));
+                        setNewSvcMinQty(String(s.min || '100'));
+                        setNewSvcMaxQty(String(s.max || '1000000'));
                         if (!newSvcTitle.trim()) setNewSvcTitle(s.name);
                         setSafollowModalOpen(false);
                         setNotice(`Selected SAFollow Service ID ${s.service} (${s.name})`);

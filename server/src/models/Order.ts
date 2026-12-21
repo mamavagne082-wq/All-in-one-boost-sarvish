@@ -33,9 +33,13 @@ export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket' | 'Binance Pay' | 'Wall
 
 export type OrderStatus =
   | 'Pending Verification'
+  | 'Pending Approval'
   | 'Access Approved'
   | 'Active/Running'
+  | 'In progress'
+  | 'Partial'
   | 'Completed'
+  | 'Canceled'
   | 'Rejected'
   | 'Flagged for Review';
 
@@ -105,7 +109,10 @@ export interface IOrder extends Document {
   metaCampaignId?: string;
   metaAdSetId?: string;
   provider?: 'manual' | 'safollow';
+  providerServiceId?: string;
   providerOrderId?: string;
+  providerCostUSD?: number;
+  providerCostBDT?: number;
   startCount?: string;
   remains?: string;
   platform: Platform;
@@ -179,10 +186,25 @@ const OrderSchema = new Schema<IOrder>(
       enum: ['manual', 'safollow'],
       default: 'manual',
     },
+    providerServiceId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     providerOrderId: {
       type: String,
       trim: true,
       default: '',
+    },
+    providerCostUSD: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    providerCostBDT: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     startCount: {
       type: String,
@@ -456,9 +478,13 @@ const OrderSchema = new Schema<IOrder>(
       type: String,
       enum: [
         'Pending Verification',
+        'Pending Approval',
         'Access Approved',
         'Active/Running',
+        'In progress',
+        'Partial',
         'Completed',
+        'Canceled',
         'Rejected',
         'Flagged for Review',
       ],

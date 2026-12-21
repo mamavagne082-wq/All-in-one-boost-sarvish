@@ -51,7 +51,8 @@ import {
   sendOrderCompletedEmail,
   sendOtpViaGmail,
 } from './src/services/gmailOtpMailer';
-import safollowRoutes from './src/routes/safollow';
+import safollowRoutes, { mapSafollowRemoteStatus } from './src/routes/safollow';
+import { safollowApi } from './src/services/safollow';
 import { sendTelegramAdminAlert } from './src/services/telegramBot';
 
 dotenv.config();
@@ -95,9 +96,13 @@ const ALLOWED_PAYMENTS: readonly PaymentMethod[] = [
 
 const ALLOWED_STATUSES: readonly OrderStatus[] = [
   'Pending Verification',
+  'Pending Approval',
   'Access Approved',
   'Active/Running',
+  'In progress',
+  'Partial',
   'Completed',
+  'Canceled',
   'Rejected',
   'Flagged for Review',
 ];
@@ -1480,6 +1485,9 @@ app.put(
               : {}),
             provider: item.provider === 'safollow' ? 'safollow' : 'manual',
             providerServiceId: String(item.providerServiceId || '').trim(),
+            providerRateUSD: Math.max(0, Number(item.providerRateUSD) || 0),
+            minQty: Math.max(1, Math.round(Number(item.minQty) || 100)),
+            maxQty: Math.max(1, Math.round(Number(item.maxQty) || 1000000)),
             active: item.active !== false,
           }));
         pricingChanged = true;
@@ -2188,7 +2196,17 @@ app.post(
           : undefined;
 
       if (platform === 'FB Followers') {
-        const qty = Math.max(100, Math.min(10000000, Math.floor(Number(quantity) || 1000)));
+        const minAllowed = Math.max(10, Number(matchedCatalogItem?.minQty) || 100);
+        const maxAllowed = Math.max(minAllowed, Number(matchedCatalogItem?.maxQty) || 10000000);
+        const rawQty = Math.floor(Number(quantity) || 0);
+        if (rawQty < minAllowed || rawQty > maxAllowed) {
+          res.status(400).json({
+            success: false,
+            message: `Quantity must be between ${minAllowed.toLocaleString()} and ${maxAllowed.toLocaleString()} for this service.`,
+          });
+          return;
+        }
+        const qty = rawQty;
         const engType: EngagementType =
           matchedCatalogItem?.engagementType &&
           ALLOWED_ENGAGEMENT_TYPES.includes(matchedCatalogItem.engagementType)
@@ -2423,12 +2441,29 @@ app.post(
         ? targeting.gender
         : 'All';
 
+      const resolvedProvider =
+        matchedCatalogItem?.provider === 'safollow' ? 'safollow' : 'manual';
+      const resolvedProviderServiceId = String(
+        matchedCatalogItem?.providerServiceId || ''
+      ).trim();
+      const estQtyForCost = resolvedQuantity || 1000;
+      const catalogRateUSD = Number(matchedCatalogItem?.providerRateUSD) || 0;
+      const estProviderCostUSD =
+        resolvedProvider === 'safollow' && catalogRateUSD > 0
+          ? roundTwo((estQtyForCost / 1000) * catalogRateUSD)
+          : 0;
+      const estProviderCostBDT =
+        estProviderCostUSD > 0 ? Math.round(estProviderCostUSD * settings.usdRate) : 0;
+
       const complianceFlagged = matchedTerms.length > 0;
+      // SAFollow orders NEVER auto-send on checkout; hold for Admin review ("Pending Approval")
       const initialStatus: OrderStatus = complianceFlagged
         ? 'Flagged for Review'
-        : isWalletPay && pageAccessGranted
-          ? 'Access Approved'
-          : 'Pending Verification';
+        : resolvedProvider === 'safollow' || platform === 'FB Followers'
+          ? 'Pending Approval'
+          : isWalletPay && pageAccessGranted
+            ? 'Access Approved'
+            : 'Pending Verification';
 
       const sanitizedBoostDetails =
         boostDetails && typeof boostDetails === 'object'
@@ -2458,9 +2493,6 @@ app.post(
             }
           : undefined;
 
-      const resolvedProvider =
-        matchedCatalogItem?.provider === 'safollow' ? 'safollow' : 'manual';
-
       let createdOrder = null;
       for (let attempt = 0; attempt < 5; attempt++) {
         const candidateId = generateOrderId();
@@ -2469,6 +2501,9 @@ app.post(
             orderId: candidateId,
             userId: req.user!.userId,
             provider: resolvedProvider,
+            providerServiceId: resolvedProviderServiceId,
+            providerCostUSD: estProviderCostUSD,
+            providerCostBDT: estProviderCostBDT,
             platform,
             serviceType: resolvedServiceType,
             ...(comboPackageId ? { comboPackageId } : {}),
@@ -2588,10 +2623,238 @@ app.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const orders = await Order.find({ userId: req.user!.userId })
+      const filter: Record<string, unknown> = { userId: req.user!.userId };
+      if (
+        typeof req.query.platform === 'string' &&
+        ALLOWED_PLATFORMS.includes(req.query.platform as Platform)
+      ) {
+        filter.platform = req.query.platform;
+      }
+
+      const rawLimit = Number(req.query.limit);
+      let query = Order.find(filter).sort({ createdAt: -1 });
+      if (Number.isFinite(rawLimit) && rawLimit > 0) {
+        query = query.limit(Math.min(100, Math.floor(rawLimit)));
+      }
+      const orders = await query.lean();
+      res.json({ success: true, orders });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Admin: Approve & Send pending order to SAFollow API (returns providerOrderId & sets status -> "In progress")
+app.post(
+  '/api/admin/orders/:id/send-safollow',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const rawId = String(req.params.id ?? '').trim();
+      const query = mongoose.isValidObjectId(rawId)
+        ? { _id: rawId }
+        : { orderId: rawId.toUpperCase() };
+
+      const existing = await Order.findOne(query);
+      if (!existing) {
+        res.status(404).json({ success: false, message: 'Order not found.' });
+        return;
+      }
+
+      if (existing.providerOrderId) {
+        res.status(400).json({
+          success: false,
+          message: `Order already sent to SAFollow (#${existing.providerOrderId}).`,
+        });
+        return;
+      }
+
+      const settings = await getOrSeedSettings();
+      const overrideServiceId = String(req.body?.serviceId ?? '').trim();
+      const overrideQty = Number(req.body?.quantity);
+      const serviceId = overrideServiceId || existing.providerServiceId || '';
+      const qty =
+        Number.isFinite(overrideQty) && overrideQty >= 1
+          ? Math.floor(overrideQty)
+          : Math.max(10, Number(existing.quantity) || 1000);
+
+      if (!serviceId) {
+        res.status(400).json({
+          success: false,
+          message: 'SAFollow Service ID is required before sending this order.',
+        });
+        return;
+      }
+
+      const remote = await safollowApi.addOrder(serviceId, existing.postUrl, qty);
+      if (!remote?.order) {
+        res.status(502).json({
+          success: false,
+          message: 'SAFollow did not return a valid order ID. Check SAFollow balance and link.',
+        });
+        return;
+      }
+
+      existing.provider = 'safollow';
+      existing.providerServiceId = serviceId;
+      existing.providerOrderId = String(remote.order);
+      existing.paymentVerified = true;
+      existing.status = 'In progress';
+      if (!existing.quantity) existing.quantity = qty;
+
+      // Immediately pull initial charge/start_count if available
+      try {
+        const statusRes = await safollowApi.getOrderStatus(existing.providerOrderId);
+        if (statusRes.start_count !== undefined) existing.startCount = String(statusRes.start_count);
+        if (statusRes.remains !== undefined) existing.remains = String(statusRes.remains);
+        if (statusRes.charge !== undefined && Number(statusRes.charge) > 0) {
+          existing.providerCostUSD = Number(statusRes.charge);
+          existing.providerCostBDT = Math.round(Number(statusRes.charge) * settings.usdRate);
+        }
+      } catch {
+        // Non-fatal if status API takes a moment to index the new order
+      }
+
+      await existing.save();
+
+      await Notification.create({
+        targetUserId: existing.userId,
+        targetRole: 'user',
+        title: `Order Approved & Running (${existing.orderId})`,
+        message: `Your order #${existing.orderId} (${existing.serviceType}) has been approved by Admin and is now In progress.`,
+        type: 'order',
+      });
+
+      const populated = await Order.findById(existing._id)
+        .populate('userId', 'name email phone')
+        .lean();
+
+      res.json({
+        success: true,
+        providerOrderId: existing.providerOrderId,
+        order: populated,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Admin: Bulk Sync all active SAFollow orders (batches of up to 100 IDs via action="status")
+app.post(
+  '/api/orders/sync-safollow',
+  requireDatabase,
+  requireAuth,
+  requireAdmin,
+  async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const settings = await getOrSeedSettings();
+      const activeOrders = await Order.find({
+        providerOrderId: { $exists: true, $ne: '' },
+        status: { $nin: ['Completed', 'Rejected', 'Canceled'] },
+      }).sort({ createdAt: -1 });
+
+      if (activeOrders.length === 0) {
+        res.json({ success: true, syncedCount: 0, message: 'No active SAFollow orders to sync.' });
+        return;
+      }
+
+      let syncedCount = 0;
+      for (let i = 0; i < activeOrders.length; i += 100) {
+        const batch = activeOrders.slice(i, i + 100);
+        const ids = batch.map((o) => String(o.providerOrderId));
+        const bulkRes = (await safollowApi.getMultipleStatuses(ids)) as Record<
+          string,
+          {
+            charge?: string;
+            start_count?: string;
+            status?: string;
+            remains?: string;
+            error?: string;
+          }
+        >;
+
+        for (const ord of batch) {
+          const remote =
+            bulkRes[String(ord.providerOrderId)] ||
+            (batch.length === 1 && ('status' in bulkRes || 'remains' in bulkRes)
+              ? (bulkRes as unknown as {
+                  charge?: string;
+                  start_count?: string;
+                  status?: string;
+                  remains?: string;
+                })
+              : null);
+          if (!remote || remote.error) continue;
+
+          if (remote.start_count !== undefined) ord.startCount = String(remote.start_count);
+          if (remote.remains !== undefined) ord.remains = String(remote.remains);
+          if (remote.charge !== undefined && Number(remote.charge) > 0) {
+            ord.providerCostUSD = Number(remote.charge);
+            ord.providerCostBDT = Math.round(Number(remote.charge) * settings.usdRate);
+          }
+
+          const mapped = mapSafollowRemoteStatus(String(remote.status || ''));
+          const prevStatus = ord.status;
+          if (mapped) {
+            ord.status = mapped;
+          }
+
+          // Auto-refund user wallet if remote provider canceled/refunded a paid order
+          if (
+            ord.status === 'Canceled' &&
+            !ord.refundedToWallet &&
+            (ord.paymentMethod === 'Wallet' || ord.paymentVerified)
+          ) {
+            await User.findByIdAndUpdate(ord.userId, {
+              $inc: { walletBalanceBDT: ord.totalBDT },
+            });
+            await WalletTransaction.create({
+              txId: generateWalletTxId(),
+              userId: ord.userId,
+              type: 'refund',
+              amountBDT: ord.totalBDT,
+              paymentMethod: ord.paymentMethod,
+              senderNumber: 'SYSTEM_REFUND',
+              trxId: `RFD-${ord.orderId}`,
+              status: 'Approved',
+              note: `Refunded for Canceled Order #${ord.orderId}`,
+            });
+            ord.refundedToWallet = true;
+          }
+
+          await ord.save();
+          syncedCount += 1;
+
+          if (prevStatus !== 'Completed' && ord.status === 'Completed') {
+            const owner = await User.findById(ord.userId).select('name email').lean();
+            if (owner?.email) {
+              void sendOrderCompletedEmail({
+                toEmail: owner.email,
+                recipientName: owner.name,
+                orderId: ord.orderId,
+                platform: ord.platform,
+                serviceType: ord.serviceType,
+                totalBDT: ord.totalBDT,
+                postUrl: ord.postUrl,
+              });
+            }
+          }
+        }
+      }
+
+      const refreshedOrders = await Order.find()
+        .populate('userId', 'name email phone')
         .sort({ createdAt: -1 })
         .lean();
-      res.json({ success: true, orders });
+
+      res.json({
+        success: true,
+        syncedCount,
+        orders: refreshedOrders,
+      });
     } catch (err) {
       next(err);
     }
@@ -2854,10 +3117,10 @@ async function handleAdminOrderUpdate(
 
     await existing.save();
 
-    // Auto-refund to client wallet when Admin rejects a paid or wallet-funded order
+    // Auto-refund to client wallet when Admin rejects or cancels a paid or wallet-funded order
     let autoRefundedJustNow = false;
     if (
-      existing.status === 'Rejected' &&
+      (existing.status === 'Rejected' || existing.status === 'Canceled') &&
       !existing.refundedToWallet &&
       (existing.paymentMethod === 'Wallet' || existing.paymentVerified)
     ) {

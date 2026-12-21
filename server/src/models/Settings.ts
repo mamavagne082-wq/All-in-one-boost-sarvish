@@ -30,6 +30,9 @@ export interface IServiceCatalogItem {
   engagementType?: 'Followers' | 'Likes/Reactions' | 'Video Views';
   provider?: 'manual' | 'safollow';
   providerServiceId?: string;
+  providerRateUSD?: number;
+  minQty?: number;
+  maxQty?: number;
   active: boolean;
 }
 
@@ -167,6 +170,21 @@ const ServiceCatalogItemSchema = new Schema<IServiceCatalogItem>(
       type: String,
       default: '',
       trim: true,
+    },
+    providerRateUSD: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    minQty: {
+      type: Number,
+      default: 100,
+      min: 1,
+    },
+    maxQty: {
+      type: Number,
+      default: 1000000,
+      min: 1,
     },
     active: { type: Boolean, default: true },
   },

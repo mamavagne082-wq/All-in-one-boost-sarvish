@@ -5,81 +5,109 @@ import {
   requireAdmin,
   requireAuth,
 } from '../middleware/auth';
-import { Order } from '../models/Order';
+import { Order, OrderStatus } from '../models/Order';
 import { safollowApi } from '../services/safollow';
 
 const router = express.Router();
 
-// Admin: Check SAFollow account balance
-router.get('/balance', requireAuth, requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
-  try {
-    const data = await safollowApi.getBalance();
-    res.json({ success: true, ...data });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to fetch SAFollow balance.';
-    res.status(500).json({ success: false, message, error: message });
+export function mapSafollowRemoteStatus(remoteStatus: string): OrderStatus | null {
+  const s = remoteStatus.trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes('complete')) return 'Completed';
+  if (s.includes('partial')) return 'Partial';
+  if (s.includes('cancel') || s.includes('refund')) return 'Canceled';
+  if (s.includes('progress') || s.includes('processing') || s.includes('pending')) {
+    return 'In progress';
   }
-});
+  return null;
+}
+
+// Admin: Check SAFollow account balance
+router.get(
+  '/balance',
+  requireAuth,
+  requireAdmin,
+  async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const data = await safollowApi.getBalance();
+      res.json({ success: true, ...data });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to fetch SAFollow balance.';
+      res.status(500).json({ success: false, message, error: message });
+    }
+  }
+);
 
 // Admin: List all SAFollow services
-router.get('/services', requireAuth, requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
-  try {
-    const services = await safollowApi.getServices();
-    res.json({ success: true, services: Array.isArray(services) ? services : [] });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to fetch SAFollow services.';
-    res.status(500).json({ success: false, message, error: message });
-  }
-});
-
-// Admin: Send an order to SAFollow (and optionally link to a local Order document)
-router.post('/order', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { service, url, quantity, comments, localOrderId } = req.body ?? {};
-    if (!service || !url || !quantity) {
-      res.status(400).json({
-        success: false,
-        message: 'service, url, and quantity are required.',
-      });
-      return;
+router.get(
+  '/services',
+  requireAuth,
+  requireAdmin,
+  async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const services = await safollowApi.getServices();
+      res.json({ success: true, services: Array.isArray(services) ? services : [] });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to fetch SAFollow services.';
+      res.status(500).json({ success: false, message, error: message });
     }
+  }
+);
 
-    const data = await safollowApi.addOrder(service, String(url), Number(quantity), comments);
+// Admin: Send an order to SAFollow manually (never auto-sent from user checkout)
+router.post(
+  '/order',
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { service, url, quantity, comments, localOrderId } = req.body ?? {};
+      if (!service || !url || !quantity) {
+        res.status(400).json({
+          success: false,
+          message: 'service, url, and quantity are required.',
+        });
+        return;
+      }
 
-    let updatedOrder = null;
-    if (localOrderId && data?.order) {
-      const cleanId = String(localOrderId).trim();
-      const query = mongoose.isValidObjectId(cleanId)
-        ? { _id: cleanId }
-        : { orderId: cleanId.toUpperCase() };
-      updatedOrder = await Order.findOneAndUpdate(
-        query,
-        {
-          $set: {
-            provider: 'safollow',
-            providerOrderId: String(data.order),
-            paymentVerified: true,
-            status: 'Active/Running',
+      const data = await safollowApi.addOrder(service, String(url), Number(quantity), comments);
+
+      let updatedOrder = null;
+      if (localOrderId && data?.order) {
+        const cleanId = String(localOrderId).trim();
+        const query = mongoose.isValidObjectId(cleanId)
+          ? { _id: cleanId }
+          : { orderId: cleanId.toUpperCase() };
+        updatedOrder = await Order.findOneAndUpdate(
+          query,
+          {
+            $set: {
+              provider: 'safollow',
+              providerServiceId: String(service),
+              providerOrderId: String(data.order),
+              paymentVerified: true,
+              status: 'In progress',
+            },
           },
-        },
-        { new: true }
-      )
-        .populate('userId', 'name email phone')
-        .lean();
+          { new: true }
+        )
+          .populate('userId', 'name email phone')
+          .lean();
+      }
+
+      res.json({
+        success: true,
+        order: data.order,
+        localOrder: updatedOrder,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to place SAFollow order.';
+      res.status(500).json({ success: false, message, error: message });
     }
-
-    res.json({
-      success: true,
-      order: data.order,
-      localOrder: updatedOrder,
-    });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to place SAFollow order.';
-    res.status(500).json({ success: false, message, error: message });
   }
-});
+);
 
-// Admin / User: Check & sync order status from SAFollow
+// Admin / User: Check & sync order status from SAFollow (never exposes API keys)
 router.get(
   '/status/:orderId',
   requireAuth,
@@ -114,24 +142,26 @@ router.get(
         if (data.remains !== undefined) {
           linkedOrder.remains = String(data.remains);
         }
-        const remoteStatus = String(data.status || '').toLowerCase();
-        if (remoteStatus.includes('complete')) {
-          linkedOrder.status = 'Completed';
-        } else if (remoteStatus.includes('cancel') || remoteStatus.includes('refund')) {
-          linkedOrder.status = 'Rejected';
-        } else if (remoteStatus.includes('progress') || remoteStatus.includes('processing')) {
-          linkedOrder.status = 'Active/Running';
+        if (data.charge !== undefined && Number(data.charge) > 0) {
+          linkedOrder.providerCostUSD = Number(data.charge);
+        }
+        const mapped = mapSafollowRemoteStatus(String(data.status || ''));
+        if (mapped) {
+          linkedOrder.status = mapped;
         }
         await linkedOrder.save();
       }
 
       res.json({
         success: true,
-        ...data,
+        start_count: data.start_count,
+        remains: data.remains,
+        status: data.status,
         localOrder: linkedOrder ? linkedOrder.toObject() : null,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch SAFollow order status.';
+      const message =
+        err instanceof Error ? err.message : 'Failed to fetch SAFollow order status.';
       res.status(500).json({ success: false, message, error: message });
     }
   }

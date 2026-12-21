@@ -71,6 +71,7 @@ import {
   calculateFixedPackageBDT,
   createOrder,
   fetchCurrentUser,
+  fetchLatestUserOrder,
   fetchSettings,
   fetchUserMessages,
   fetchUserOrders,
@@ -80,6 +81,7 @@ import {
   sendSupportMessage,
   submitWalletDeposit,
   syncMyMetaInsights,
+  syncSafollowOrderStatus,
   updateOrderSchedule,
   updateTwoFactorPreference,
   validatePromoCode,
@@ -101,6 +103,7 @@ const SLUG_TO_PLATFORM: Record<string, Platform> = {
   'youtube-boost': 'YouTube Boost',
   'tiktok-boost': 'TikTok Boost',
   'fb-followers': 'FB Followers',
+  'facebook-followers': 'FB Followers',
   'group-promo': 'Group Promotion',
   'animation-video': 'Animation Video',
   combo: 'Combo Packages',
@@ -295,9 +298,13 @@ const FB_PLACEMENTS = ['Facebook', 'Instagram', 'Messenger'];
 
 const STATUS_STYLE: Record<OrderStatus, string> = {
   'Pending Verification': 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+  'Pending Approval': 'border-yellow-500/40 bg-yellow-500/10 text-yellow-300',
   'Access Approved': 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
   'Active/Running': 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+  'In progress': 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+  Partial: 'border-purple-500/40 bg-purple-500/10 text-purple-300',
   Completed: 'border-blue-500/40 bg-blue-500/10 text-blue-300',
+  Canceled: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
   Rejected: 'border-red-500/40 bg-red-500/10 text-red-300',
   'Flagged for Review': 'border-orange-500/40 bg-orange-500/10 text-orange-300',
 };
@@ -308,14 +315,22 @@ function DashboardContent() {
   const searchParams = useSearchParams();
   const serviceParam = searchParams.get('service');
   const viewParam = searchParams.get('view');
-  const activeView: 'create' | 'orders' | 'topup' =
-    viewParam === 'orders' ? 'orders' : viewParam === 'topup' ? 'topup' : 'create';
+  const activeView: 'create' | 'orders' | 'topup' | 'chat' =
+    viewParam === 'orders'
+      ? 'orders'
+      : viewParam === 'topup'
+        ? 'topup'
+        : viewParam === 'chat'
+          ? 'chat'
+          : 'create';
   const hasFocusedService = Boolean(serviceParam && SLUG_TO_PLATFORM[serviceParam]);
 
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [settings, setSettings] = useState<AgencySettings>(DEFAULT_SETTINGS);
   const [orders, setOrders] = useState<BoostOrder[]>([]);
+  const [latestServiceOrder, setLatestServiceOrder] = useState<BoostOrder | null>(null);
+  const [refreshingOrderId, setRefreshingOrderId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   // Wallet state
@@ -524,6 +539,19 @@ function DashboardContent() {
       window.clearInterval(timer);
     };
   }, [user, autoSyncEnabled, orders, handleSyncMeta]);
+
+  useEffect(() => {
+    if (!user || !hasFocusedService || activeView !== 'create') return;
+    let cancelled = false;
+    fetchLatestUserOrder(platform)
+      .then((res) => {
+        if (!cancelled) setLatestServiceOrder(res.order);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user, hasFocusedService, activeView, platform]);
 
   useEffect(() => {
     let cancelled = false;
@@ -964,6 +992,21 @@ function DashboardContent() {
       return;
     }
 
+    if (platform === 'FB Followers') {
+      const minQ = Math.max(10, Number(selectedCatalogItem?.minQty) || 100);
+      const maxQ = Math.max(minQ, Number(selectedCatalogItem?.maxQty) || 1000000);
+      const enteredQ = Math.floor(Number(followerQuantity) || 0);
+      if (enteredQ < minQ || enteredQ > maxQ) {
+        setFormError(
+          bi(
+            `Quantity must be between ${minQ.toLocaleString()} and ${maxQ.toLocaleString()}.`,
+            `পরিমাণ অবশ্যই ${minQ.toLocaleString()} থেকে ${maxQ.toLocaleString()}-এর মধ্যে হতে হবে।`
+          )
+        );
+        return;
+      }
+    }
+
     const isWallet = paymentMethod === 'Wallet';
     if (!isWallet) {
       if (senderNumber.trim().length < 4) {
@@ -1099,6 +1142,7 @@ function DashboardContent() {
       });
 
       setOrders((prev) => [res.order, ...prev]);
+      setLatestServiceOrder(res.order);
       if (isWallet && user) {
         await loadUserWorkspace(user._id);
       }
@@ -1121,6 +1165,27 @@ function DashboardContent() {
       setFormError(err instanceof Error ? err.message : 'Order submission failed.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleRefreshSingleOrderStatus(order: BoostOrder) {
+    setRefreshingOrderId(order.orderId);
+    try {
+      if (order.providerOrderId) {
+        const res = await syncSafollowOrderStatus(order.providerOrderId, order.orderId);
+        if (res.localOrder) {
+          setOrders((prev) =>
+            prev.map((o) => (o.orderId === order.orderId ? res.localOrder! : o))
+          );
+        }
+      } else {
+        const res = await fetchUserOrders();
+        setOrders(res.orders);
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to refresh order status.');
+    } finally {
+      setRefreshingOrderId(null);
     }
   }
 
@@ -1789,57 +1854,120 @@ function DashboardContent() {
                   if (orderSummaryFilter === 'Processing') {
                     return (
                       o.status === 'Pending Verification' ||
+                      o.status === 'Pending Approval' ||
                       o.status === 'Access Approved' ||
+                      o.status === 'In progress' ||
+                      o.status === 'Partial' ||
                       o.status === 'Flagged for Review'
                     );
                   }
-                  if (orderSummaryFilter === 'Active') return o.status === 'Active/Running';
+                  if (orderSummaryFilter === 'Active') {
+                    return o.status === 'Active/Running' || o.status === 'In progress';
+                  }
                   if (orderSummaryFilter === 'Completed') return o.status === 'Completed';
                   return true;
                 })
-                .map((ord) => (
-                  <div
-                    key={ord._id}
-                    className="flex flex-col justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-xs"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="font-mono font-bold text-white">{ord.orderId}</span>
-                        <p className="mt-0.5 flex items-center gap-1.5 font-semibold text-blue-300">
-                          <PlatformIcon platform={ord.platform} size={14} />
-                          <span>
-                            {ord.platform} · {ord.serviceType}
-                          </span>
-                        </p>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_STYLE[ord.status]}`}
-                      >
-                        {ord.status}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span>
-                        ৳{ord.totalBDT.toLocaleString()} · {ord.paymentMethod}
-                      </span>
-                      {ord.animationSpec?.deliverableUrl ? (
-                        <a
-                          href={getAnimationDownloadUrl(ord.orderId)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-bold text-emerald-400 hover:underline"
+                .map((ord) => {
+                  const isSafollowCard =
+                    ord.provider === 'safollow' ||
+                    Boolean(ord.providerOrderId) ||
+                    ord.platform === 'FB Followers';
+                  const qtyOrdered = Number(ord.quantity) || 0;
+                  const remainsNum = Number(ord.remains ?? qtyOrdered) || 0;
+                  const deliveredNum = ord.providerOrderId
+                    ? Math.max(0, qtyOrdered - remainsNum)
+                    : 0;
+                  return (
+                    <div
+                      key={ord._id}
+                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-white">{ord.orderId}</span>
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                              {ord.platform}
+                            </span>
+                          </div>
+                          <p className="mt-1 flex items-center gap-1.5 font-semibold text-blue-300">
+                            <PlatformIcon platform={ord.platform} size={14} />
+                            <span className="truncate">{ord.serviceType}</span>
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_STYLE[ord.status]}`}
                         >
-                          <Download className="h-3 w-3" />
-                          <span>{bi('Download Video', 'ভিডিও ডাউনলোড')}</span>
-                        </a>
-                      ) : (
-                        <a href="#campaigns-table" className="font-semibold text-blue-400 hover:underline">
-                          {bi('Full Table ↓', 'বিস্তারিত ↓')}
-                        </a>
+                          {ord.status}
+                        </span>
+                      </div>
+
+                      {isSafollowCard && qtyOrdered > 0 && (
+                        <div className="grid grid-cols-4 gap-1.5 rounded-lg border border-slate-800/90 bg-slate-900/75 p-2 text-center text-[10px]">
+                          <div>
+                            <span className="block text-slate-400">Qty</span>
+                            <strong className="text-white">{qtyOrdered.toLocaleString()}</strong>
+                          </div>
+                          <div>
+                            <span className="block text-slate-400">Start</span>
+                            <strong className="text-cyan-300">{ord.startCount || '0'}</strong>
+                          </div>
+                          <div>
+                            <span className="block text-slate-400">Delivered</span>
+                            <strong className="text-emerald-400">
+                              {deliveredNum.toLocaleString()}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="block text-slate-400">Remains</span>
+                            <strong className="text-amber-300">
+                              {remainsNum.toLocaleString()}
+                            </strong>
+                          </div>
+                        </div>
                       )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span>
+                          ৳{ord.totalBDT.toLocaleString()} · {ord.paymentMethod}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={refreshingOrderId === ord.orderId}
+                            onClick={() => void handleRefreshSingleOrderStatus(ord)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-cyan-300 hover:border-cyan-500 disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-2.5 w-2.5 ${
+                                refreshingOrderId === ord.orderId ? 'animate-spin' : ''
+                              }`}
+                            />
+                            <span>{bi('Refresh Status', 'রিফ্রেশ')}</span>
+                          </button>
+                          {ord.animationSpec?.deliverableUrl ? (
+                            <a
+                              href={getAnimationDownloadUrl(ord.orderId)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-bold text-emerald-400 hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              <span>{bi('Video', 'ভিডিও')}</span>
+                            </a>
+                          ) : (
+                            <a
+                              href="#campaigns-table"
+                              className="font-semibold text-blue-400 hover:underline"
+                            >
+                              {bi('Table ↓', 'বিস্তারিত ↓')}
+                            </a>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
             </div>
           )}
         </section>
@@ -2307,12 +2435,16 @@ function DashboardContent() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-slate-300">
-                  {bi('Exact Quantity (Custom / Unlimited) *', 'সঠিক পরিমাণ (কাস্টম / আনলিমিটেড) *')}
+                  {bi(
+                    `Exact Quantity (${(selectedCatalogItem?.minQty || 100).toLocaleString()} – ${(selectedCatalogItem?.maxQty || 1000000).toLocaleString()}) *`,
+                    `সঠিক পরিমাণ (${(selectedCatalogItem?.minQty || 100).toLocaleString()} – ${(selectedCatalogItem?.maxQty || 1000000).toLocaleString()}) *`
+                  )}
                 </label>
                 <input
                   type="number"
-                  min={100}
-                  step={100}
+                  min={selectedCatalogItem?.minQty || 100}
+                  max={selectedCatalogItem?.maxQty || 1000000}
+                  step={50}
                   required
                   value={followerQuantity}
                   onChange={(e) => setFollowerQuantity(e.target.value)}
@@ -3938,6 +4070,56 @@ function DashboardContent() {
         </button>
       </form>
 
+          {/* Compact Single-Item "Latest Order" Preview for This Service (limit=1) */}
+          {(() => {
+            const recentForService =
+              latestServiceOrder && latestServiceOrder.platform === platform
+                ? latestServiceOrder
+                : orders.find((o) => o.platform === platform) || null;
+            if (!recentForService) return null;
+            const qtyOrd = Number(recentForService.quantity) || 0;
+            const remOrd = Number(recentForService.remains ?? qtyOrd) || 0;
+            const delivOrd = recentForService.providerOrderId
+              ? Math.max(0, qtyOrd - remOrd)
+              : 0;
+            return (
+              <Link
+                href="/dashboard?view=orders"
+                className="group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 p-4 transition hover:border-blue-500/60 hover:bg-slate-900"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {bi('Latest Order', 'সর্বশেষ অর্ডার')} ({platform})
+                    </span>
+                    <code className="rounded bg-slate-950 px-2 py-0.5 font-mono font-bold text-white">
+                      {recentForService.orderId}
+                    </code>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_STYLE[recentForService.status]}`}
+                    >
+                      {recentForService.status}
+                    </span>
+                  </div>
+                  <p className="truncate text-xs text-slate-300">
+                    {recentForService.serviceType} · ৳{recentForService.totalBDT.toLocaleString()} ·{' '}
+                    {new Date(recentForService.createdAt).toLocaleString()}
+                  </p>
+                  {qtyOrd > 0 && (
+                    <p className="text-[11px] font-medium text-cyan-300">
+                      {recentForService.providerOrderId
+                        ? `Delivered: ${delivOrd.toLocaleString()} | Remains: ${remOrd.toLocaleString()} (Start: ${recentForService.startCount || '0'})`
+                        : `Ordered: ${qtyOrd.toLocaleString()} · Awaiting Admin Approval`}
+                    </p>
+                  )}
+                </div>
+                <span className="shrink-0 text-xs font-bold text-blue-400 group-hover:underline">
+                  {bi('View All Orders →', 'সব অর্ডার দেখুন →')}
+                </span>
+              </Link>
+            );
+          })()}
+
           {/* Boost Planning Tools (Shown cleanly below only for Ad Boost Campaigns) */}
           {platform !== 'FB Followers' &&
             platform !== 'Group Promotion' &&
@@ -3955,6 +4137,99 @@ function DashboardContent() {
               </div>
             )}
         </>
+      )}
+
+      {/* DEDICATED LIVE CHAT VIEW (Opened directly from 24/7 Help Service / Sidebar / Support button) */}
+      {activeView === 'chat' && (
+        <section
+          id="live-chat"
+          className="scroll-mt-20 space-y-4 rounded-2xl border border-blue-500/35 bg-slate-900/90 p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2.5">
+              <MessageSquare className="h-5 w-5 text-blue-400" />
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  {bi('Direct Live Chat with AM Boost Service Admin', 'অ্যাডমিনের সাথে সরাসরি লাইভ চ্যাট')}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {bi(
+                    'Send messages directly to our support & ad management team right here.',
+                    'পেমেন্ট, অর্ডার বা বুস্ট সংক্রান্ত যেকোনো বিষয়ে সরাসরি অ্যাডমিনের সাথে কথা বলুন।'
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadUserWorkspace(user._id)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-blue-300 hover:border-blue-500"
+              >
+                {bi('Refresh Chat', 'রিফ্রেশ')}
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push('/dashboard')}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>{bi('Back to Ad Manager', 'অ্যাড ম্যানেজারে ফিরুন')}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="h-80 space-y-2.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-4">
+            {messages.length === 0 ? (
+              <p className="py-24 text-center text-xs text-slate-500">
+                {bi(
+                  'No messages yet. Type your message below to start chatting directly with Admin.',
+                  'এখনো কোনো মেসেজ নেই। নিচে লিখে সরাসরি অ্যাডমিনের সাথে চ্যাট শুরু করুন।'
+                )}
+              </p>
+            ) : (
+              messages.map((m) => (
+                <div
+                  key={m._id}
+                  className={`flex flex-col ${
+                    m.senderRole === 'admin' ? 'items-start' : 'items-end'
+                  }`}
+                >
+                  <div
+                    className={`max-w-[80%] rounded-xl px-3.5 py-2 text-xs ${
+                      m.senderRole === 'admin'
+                        ? 'border border-blue-500/30 bg-blue-500/15 text-blue-100'
+                        : 'bg-slate-800 text-white'
+                    }`}
+                  >
+                    <div className="mb-0.5 text-[10px] opacity-75">
+                      {m.senderName} · {new Date(m.timestamp).toLocaleTimeString()}
+                    </div>
+                    <p>{m.text}</p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <form onSubmit={handleSendChat} className="flex gap-2">
+            <input
+              type="text"
+              value={chatText}
+              onChange={(e) => setChatText(e.target.value)}
+              placeholder={bi('Write a message to AM Boost Admin...', 'অ্যাডমিনকে মেসেজ লিখুন...')}
+              className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={sendingChat}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
+            >
+              {sendingChat ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              <span>{bi('Send', 'পাঠান')}</span>
+            </button>
+          </form>
+        </section>
       )}
 
       {/* ORDERS TAB: LIVE TABLE + DIRECT CHAT */}

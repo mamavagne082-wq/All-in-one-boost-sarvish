@@ -140,7 +140,7 @@ export default function HelpServicePage() {
             )}
           </p>
           <Link
-            href="/dashboard"
+            href="/dashboard?view=chat"
             className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
           >
             <span>{bi('Open Ad Manager Chat', 'ড্যাশবোর্ড চ্যাট খুলুন')}</span>
